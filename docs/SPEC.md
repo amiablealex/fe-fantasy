@@ -1,7 +1,7 @@
 # FE Fantasy — Project Spec
 
-**Status:** Phases 0–8 complete. Season 12 backfilled and scored locally; the worker runs in production as a five-minute cron job and is idling until the Season 13 calendar is published.
-**Last updated:** 21 September 2026
+**Status:** Phases 0–8 complete, plus the UI refresh. Season 12 backfilled and scored locally; the worker runs in production as a five-minute cron job, and the Season 13 calendar has synced — its deadlines wait on the provider publishing session times.
+**Last updated:** 9 October 2026
 **Target:** Live before the Season 13 opener — Jeddah, 18–19 December 2026
 **Domain:** `fe.kitsniff.com`
 
@@ -63,6 +63,22 @@
 >
 > Postgres stays always-on and is expected to be most of the remaining bill: the worker touches it every five minutes, and a database that sleeps behind a race-weekend poller is not a saving worth having. No migration.
 
+> **Revision note 13 (9 October 2026).** The UI refresh, taken in Phase 9's waiting period. The brief was that the app read slightly bland and empty, spaced inconsistently, and grouped weakly. Most of that turned out to be four system faults rather than a shortage of decoration, and one screen that should not have existed.
+>
+> **Contrast.** The lowest text step was 2.8:1 on paper, under the WCAG AA floor, and it was the colour of every label. It is 4.9:1 now, with a separate faint step for marks that are seen rather than read (§1).
+>
+> **The page owns its spacing.** Whether two blocks had a gap depended on which pair was adjacent; `main` now gives every block one `--gap-block` unless the component says otherwise, and owns the space under the tabs.
+>
+> **Three heading levels**, down from five: the page title, a region heading carrying the wordmark's two stripes, and the panel title (§1).
+>
+> **The front page is gone.** It was a summary of the other three tabs, so every fact on it was also somewhere else, and during a race weekend it was about two weekends at once. `/` now lands on the weekend in progress, the editor, or the leagues, by a rule with its own window (§1 Navigation), and each fact lives on the page that owns it. A fourth tab for the state of play was considered and refused for the same reason the front page went.
+>
+> **The inked block carries a deadline** on a screen with no score yet — the editor and an unlocked weekend — with a sub-line and at most one action (§1 Surfaces).
+>
+> **Team stripes became a spine** on the leading edge of every results and picker row, CSS only (§1).
+>
+> Five standing divergences from earlier drafts are recorded where they now live; none needed a migration, and the only Python is `live_meeting`, `landing_url`, and two context fields.
+
 ---
 
 ## 1. Concept
@@ -91,7 +107,7 @@ The real goal of this project is learning UI, UX, and the clear, beautiful prese
 
 **Ground: light.** Deliberately contrary to Formula E's own very dark brand identity, and contrary to the default look of a motorsport data app. A light ground also makes the negative values in places-lost scoring easier to render legibly without resorting to alarm-red fills.
 
-**Typography: open licence only.** No paid font licences. Archivo (OFL, variable, wght 100–900 / wdth 62–125) for all text and data. Anybody (OFL, variable) for display only, at width 100 and weight 700. Anybody's scope is round numbers, meeting mastheads, and pick or lineup totals — nothing else, never below 20px, never in a table cell. Both self-hosted and subset to Latin Extended; no font CDN.
+**Typography: open licence only.** No paid font licences. Archivo (OFL, variable, wght 100–900 / wdth 62–125) for all text and data. Anybody (OFL, variable) for display only, at width 100 and weight 700. Anybody's scope is round numbers, meeting mastheads, page titles, positions in a league list, and pick or lineup totals — nothing else, never below 20px, never in a table cell. Section headings are set in Archivo; the results heading left the display face in the UI refresh. Both self-hosted and subset to Latin Extended; no font CDN.
 
 **Design tokens live in CSS, not Python.** Colour, spacing, and type scale belong in `static/css/tokens.css` as custom properties. The F1 app's approach — a `PALETTE` dict in `config.py` injected into Jinja — makes every colour tweak a Python edit and a redeploy, and blocks `color-mix()`, `light-dark()`, and relative colour syntax. Do not repeat it.
 
@@ -108,7 +124,11 @@ The two exceptions are both states rather than identities, and both sit **outsid
 
 Added in Phase 7, when the editor needed to distinguish "you have unsaved changes" from "your lineup is invalid". They are genuinely different facts and colour says so faster than wording does; sharing red between them would have emptied red of meaning, which is the same argument §4.1 makes about never marking a transferred-in pick in the error colour.
 
+**Text meets WCAG AA.** The lowest text step, `--text-low`, is 4.9:1 on paper and 4.5:1 on the recessed ground. Before the UI refresh it was 2.8:1 and carried every label in the app, which was most of why screens read as empty. A separate `--text-faint` holds what is only seen — a nil dot, a flat arrow — so nothing that has to be read can borrow it.
+
 **Team colour is two stripes**, seeded from `team.color` for hue only; lightness and chroma come from `tokens.css` and are routed by hue to one of two clamp tiers, because yellows and cyans cannot hold chroma at the lightness reds and purples can. The secondary stripe carries a second, independent channel: solid, tint, dark, or light. Seeds and overrides live in `app/palette.py` — data repair, not design. An unseeded team degrades to a neutral rule.
+
+**In a results or picker row the stripes are a spine**, on the row's leading edge and the full height of the driver's name and team together — the slot's band at table scale. A classification gains a coloured edge that can be scanned by team, and the team name aligns under the driver's. The personal mark lives in the gutter outside the row, so the two never meet. It is CSS over the markup that already existed, and a cell without stripes (a standings table's names) is untouched.
 
 ### Surfaces — the rule added in Phase 8
 
@@ -120,7 +140,7 @@ Three grounds, and the phase that introduced the middle one added no fourth on p
 |---|---|---|
 | Ground | `--surface` | the page. Everything sits here unless it has earned otherwise |
 | Recessed | `--surface-recessed` | a region read as a unit: a panel, a bracket section, a lineup slot, a form control |
-| Inked | `--ink-900` | the verdict block. One per screen, carrying the single figure the screen exists to give |
+| Inked | `--surface-inked` | the verdict block. One per screen, carrying the single figure the screen exists to give — a total, or before a weekend has a total, its deadline — with a sub-line and at most one action |
 
 Four constraints, which matter more than the token:
 
@@ -170,6 +190,18 @@ No hamburger and no bottom tab bar: one reads as a menu of things that would not
 **Sign out is not in the header.** It was a once-a-season action holding permanent primary navigation, and it was a form dressed as a link. It is on the account page, which is what the circle opens.
 
 **Labels only.** A live figure per tab was drafted against §7's argument that all engagement pressure sits in the interface, and dropped: see revision note 11.
+
+**`/` has no page of its own for a signed-in player.** It redirects to whichever tab answers the question the app was opened with:
+
+| State | Lands on |
+|---|---|
+| A weekend in progress | its scores and results, `/weekend?m=N` |
+| Otherwise | the editor, for the nearest unlocked weekend |
+| No season synced, or every deadline passed | the league list |
+
+**In progress** is `live_meeting`: from a weekend's deadline until 24 hours after its last round stops being provisional, so the Sunday-night visit lands on the final score — and never more than four days after the deadline, so a provider that never delivers a session cannot hold every player on one weekend. `Round.scored_at` is the last write, so a late correction would look freshly finished; the cap is also what keeps an old weekend closed. `/weekend` with no `m=` uses the same rule before falling back to the latest scored weekend, so the tab and the landing agree.
+
+Two cross-links make it work: the weekend in progress carries a notice naming the next deadline, and the editor links back to the weekend in progress while there is one. **A fourth tab for the state of play was refused**: every fact on it already has a page, it would be empty five days in seven, and four labels do not sit well at 360px.
 
 ### Viewport strategy
 
@@ -283,7 +315,7 @@ A single lineup per user per meeting scores into **every** league they belong to
 
 **Leagues are durable across seasons.** A League row carries no `season_id`; season scoping applies to the standings computed over it. League administration lives on the membership row (a `role` column), not solely on `League.created_by_id`, so a league survives its creator deleting their account. See §7.
 
-**Because leagues carry no season, they are the only part of the app that works before the calendar lands.** That is what the pre-season front page points at.
+**Because leagues carry no season, they are the only part of the app that works before the calendar lands.** That is why `/` lands on the league list then, and after the last deadline.
 
 **The cap is a config constant, not a column.** `MAX_LEAGUE_MEMBERS` bounds query cost, and query cost is a property of the installation rather than of any particular league. It is enforced at join under a `SELECT ... FOR UPDATE` on the league row: counting and inserting are two statements, and two people taking the last slot at the same moment both pass a count taken before either insert.
 
@@ -467,11 +499,12 @@ The one thing that can move a stored score down is the provider correcting a cla
 
 | View | Route | What it answers |
 |---|---|---|
-| **Front page** | `/` | The weekend that is live, when the next one locks, what is left to spend, and where you stand |
-| **Lineup editor** | `/lineup` | Pick and manage the five slots for the one weekend that is open |
+| **Landing** | `/` | Nothing of its own: the weekend in progress, the editor, or the league list (§1 Navigation). Signed out, the introduction |
+| **Lineup editor** | `/lineup` | Pick and manage the five slots for the one weekend that is open — and when it locks, what is left to spend, and whether the lineup is still the one carried forward |
 | **Weekend** | `/weekend?m=N` | What you scored, per pick, with the classification and the bracket beneath |
 | **Perfect Five** | `/weekend/perfect-five?m=N` | What the weekend was worth |
 | **Friend profile** | `/players/<id>?m=N` | Another player's weekend, and their season |
+| **League list** | `/leagues/` | Your leagues, and your position in each as a figure |
 | **League table** | `/leagues/<id>` | Season standings within a league |
 | **League settings** | `/leagues/<id>/settings` | Members, the invite, the name, leaving |
 | **Subject card** | a sheet, from any results row | What this driver or team scored *this weekend* |
@@ -514,7 +547,7 @@ Places gained and lost share one signed column. They are one mechanic with a sig
 
 A team profile shows both cars per round beside the team's own figure, which makes the half-sum rule explain itself.
 
-**Below the table, season history**: one row per earlier season with its FP total, under a heavy rule because the unit is the same but the scope is not. Fantasy points only — there is no attempt to reconstruct a career from Formula E's own championship results, because the ruleset was tuned against Season 12's format, the duels qualifying it scores did not exist before Season 8, and a figure for Season 3 would look authoritative and mean nothing. This game starts counting when this game started. The current season is excluded: the table above already *is* that season, and repeating its total two inches lower invites checking arithmetic against the same figure.
+**Below the table, season history**: one row per earlier season with its FP total, on a panel because the unit is the same but the scope is not. Fantasy points only — there is no attempt to reconstruct a career from Formula E's own championship results, because the ruleset was tuned against Season 12's format, the duels qualifying it scores did not exist before Season 8, and a figure for Season 3 would look authoritative and mean nothing. This game starts counting when this game started. The current season is excluded: the table above already *is* that season, and repeating its total two inches lower invites checking arithmetic against the same figure.
 
 **A profile answers even when the season has scored nothing.** Between the Season 13 sync and Jeddah that is every driver, and it is exactly the window in which "how did this one do last year" is the only question worth asking. An earlier version returned nothing there, so the info mark would have opened nothing during the one period it is most useful.
 
@@ -529,6 +562,8 @@ Profiles open over whatever is already on screen and close by dropping a URL par
 **An unaffordable draft is a broken rule like any other**, and reads in the same place and the same voice as one.
 
 **A state the lineup is in is stated once, above the component, at one of two levels.** `error` is a broken rule and blocks the commit; `caution` is unsaved work and blocks nothing. Two bars never stack — a broken rule is the thing to act on first — and neither appears while the draft is incomplete, because the slot counter already says that.
+
+**The editor opens like every other weekend screen**: the meeting bar without arrows, then the deadline in the inked block, then the lineup. Since the UI refresh it is the first screen most players see between race weekends, so it carries what the front page did. A lineup carried forward with nothing committed says so in a note under the component — a fact, not a warning, because an unchanged lineup scores — and is offered as a save rather than as transfers. The caution bar reads `unsaved`, not `dirty`, for the same reason: a carried lineup has nothing stored for this weekend and nothing changed either.
 
 **One swappable region, no fragment template.** The editor is wrapped in an element carrying `hx-boost` with `hx-select`, so every link inside keeps a working `href` and the page functions with JavaScript off; with it on, HTMX fetches the same URL and swaps the region in place. There is no separate fragment route, and therefore no fragment that can drift out of step with the page. **The cost of that decision is that every descendant inherits the region's targeting** — see §11.
 
@@ -549,7 +584,7 @@ Profiles open over whatever is already on screen and close by dropping a URL par
 
 **The verdict's label is the only variable** — `Your weekend`, a player's username, `Perfect Five`. Which is why the friend profile has no heading: the label already says whose weekend it is, and an `h1` above it said the same thing twice while pushing the component down the page. The season total moved below the lineup, where it is a footnote rather than a headline competing with it.
 
-**Arrows where you can move, the same bar without them where you cannot.** The front page shows the one weekend that is live and the editor the one weekend that is open — §2 permits editing no other — so arrows there would advertise navigation the application refuses. `meeting_masthead` renders the identical four-child structure with empty spacers in the arrow slots, so those two screens keep the geometry without the affordance. Spacers rather than flat arrow glyphs, because a flat arrow means "you are at the end of a list" and there is no list there to be at the end of.
+**Arrows where you can move, the same bar without them where you cannot.** The editor shows the one weekend that is open — §2 permits editing no other — so arrows there would advertise navigation the application refuses. `meeting_masthead` renders the identical four-child structure with empty spacers in the arrow slots, so those two screens keep the geometry without the affordance. Spacers rather than flat arrow glyphs, because a flat arrow means "you are at the end of a list" and there is no list there to be at the end of.
 
 **The mark belongs to the lineup rendered directly above it.** Six drivers, not four: the four picks plus both cars of the team pick, because the team slot scores half their sum (§3). On your weekend that is your six; on a friend's profile it is theirs; on the Perfect Five it is that lineup's own. Nothing decides "yours" versus "theirs" — the lineup on screen does, and `marked_drivers` is one function.
 
@@ -557,7 +592,7 @@ This is also what makes the mark safe. A reader browsing back to Jeddah in April
 
 **Three post-lock states, not one:** scored with picks; locked with picks and nothing scored yet, which renders the five slots inert; and locked with no lineup at all. A page that renders nothing cannot tell "you had no lineup" apart from "no results yet", and those are opposite things.
 
-**A lineup appears only after the deadline.** Not privacy about yourself — it is that a second screen rendering an editable lineup is a second editor, and the two would drift. Before lock the page is the countdown and a link.
+**A lineup appears only after the deadline.** Not privacy about yourself — it is that a second screen rendering an editable lineup is a second editor, and the two would drift. Before lock the page is the deadline in the inked block, with "Set your lineup" as its one action, and the schedule.
 
 **One results context, six callers.** `results_context(meeting, sequence, yours, base)` builds the disclosure for three pages and their three HTMX fragments. `base` is the only thing that differs, and it is what keeps a reader who switches round on a friend's profile from being thrown onto `/weekend`.
 
@@ -573,7 +608,7 @@ Three things follow from the change:
 
 **The star means one simple thing**: this pick was one of the five best of the weekend. Set in exactly one place, `mark_best`, and **compared within kind** — drivers and teams are separate tables with independent key sequences, so at this grid size driver 4 and team 4 are the same integer (§11).
 
-**The benchmark is given up deliberately.** This is not a lineup anybody could have fielded, and the page says so in a sentence. There is no "you scored 34 of a possible 61": that is a scoreboard telling someone off, and this application has no email, no reminders and no nagging anywhere else. The front page says what you scored; this page says what the weekend was worth. Two facts, not a verdict.
+**The benchmark is given up deliberately.** This is not a lineup anybody could have fielded, and the page says so in a sentence. There is no "you scored 34 of a possible 61": that is a scoreboard telling someone off, and this application has no email, no reminders and no nagging anywhere else. The weekend page says what you scored; this page says what the weekend was worth. Two facts, not a verdict.
 
 Its own route, reached by a quiet right-aligned link below the lineup and by the star inside a breakdown. Not a section of the weekend page: "what was possible" is a question asked *after* reading your own score, and in the headline it answers a question nobody asked. It refuses to render before the deadline, because a best lineup published early is an answer key.
 
@@ -757,7 +792,7 @@ A join rather than `user_id IN (...)`: the global league has no member cap, and 
 
 **Provisional scores are included and marked. Ties share a position and sort by username within the tie.** No countback — the game has no tiebreak rule and inventing one is worse than showing equal scores as equal.
 
-**A position is computed over the whole table and then one row is read**, for the front page's per-league standing. At friend scale it is a handful of small aggregates. The replacement when that stops being true is a counting query, not a cache: a cached position is wrong for as long as it is stale, and a league table is read on exactly the days it moves.
+**A position is computed over the whole table and then one row is read**, for the league list's per-league standing. At friend scale it is a handful of small aggregates. The replacement when that stops being true is a counting query, not a cache: a cached position is wrong for as long as it is stale, and a league table is read on exactly the days it moves.
 
 ### WorkerRun
 
@@ -1065,6 +1100,18 @@ The brief was four complaints and one absence. Sections did not separate. `/leag
 
 **Two things were built twice.** Duel pairing was first attempted with space alone and did not read, because a bracket row is two lines tall and the gap between pairs never looked bigger than the gap inside one; the second attempt inverted the ground and needed no space at all. And the nav's live figures were designed, mocked, and dropped before shipping. Both are recorded because the discarded version was the reasonable-sounding one.
 
+### UI refresh — complete
+
+Taken in Phase 9's waiting period, on the `ui/refresh` branch, after a mockup built from the live stylesheets was compared against production screenshots.
+
+| # | Stage | Contents |
+|---|---|---|
+| 1 | System | Contrast re-ramp, page-owned flow, three heading levels, the team spine, `.phistory` folded into `.panel`, the §1 divergences already in the code |
+| 2 | Sentences | `.status` sentences to `.note`, onward links to `.aside`, league positions as figures, quiet field labels |
+| 3 | Landing | `live_meeting`, `landing_url`, `/` as a redirect, the front page retired, the two cross-links |
+| 4 | Deadline | The inked deadline on the editor and an unlocked weekend, the carried-lineup note, the schedule's empty state |
+| 5 | Close | This document |
+
 ### Phase 9 — Production readiness
 
 Entry conditions, in the order they unblock:
@@ -1203,7 +1250,8 @@ Run against Season 12 in Phase 2b. **No point values changed; ruleset promoted t
 
 - **Tarballs for new or wholly-rewritten files; anchored snippets for anything else.**
 - **An anchor is a unique string, not a section name.** A Phase 8 instruction said "replace the `@layer components {` under the QUALIFYING BRACKET banner", and that string occurs sixteen times in `primitives.css`. The replacement landed in the first block instead — the foundations — and silently deleted every team-stripe rule, the figure and label treatments and the base personal mark. An anchor must be a line that appears once. Where a block runs past about forty lines, ship the whole file instead and reconstruct it mechanically: apply each edit by exact anchor, assert each matched exactly once, and diff the selector set against the live copy before delivering. That is a guarantee no paste instruction can offer.
-- **A file that has taken a hand edit is no longer tarball-eligible** until it has been sent back. Phase 7 lost two rounds of editor work this way: `edit.html` was shipped whole from a copy that predated three hand edits, silently reverting them. The rule that prevents it is the same one §5 applies to scores — one source of truth, and the moment there are two they diverge without an error anywhere. Files in that state at the close of Phase 8: `lineups/home.html`, `lineups/edit.html`, `lineups/_lineup.html`, `leagues/index.html`, `leagues/_table.html`, `tokens.css`.
+- **A file that has taken a hand edit is no longer tarball-eligible** until it has been sent back. Phase 7 lost two rounds of editor work this way: `edit.html` was shipped whole from a copy that predated three hand edits, silently reverting them. The rule that prevents it is the same one §5 applies to scores — one source of truth, and the moment there are two they diverge without an error anywhere. None at the close of the UI refresh, which began from a `git archive` of the whole repository.
+- **Multi-file changes ship as `git format-patch` output, applied with `git am`.** A patch carries its own context and either applies exactly or refuses and changes nothing, which is the anchor rule's guarantee without the reconstruction. Each patch is applied to a clean copy of the base and the suite run before it is delivered.
 - **Multi-line terminal work:** write to `/tmp` via `cat >` and run with `PYTHONPATH=. python /tmp/script.py` to avoid paste mangling.
 - **Quote multi-word `.env` values.** python-dotenv tolerates `NAME=Formula E Fantasy`, but `source .env` reads it as a command invocation and fails obscurely.
 
