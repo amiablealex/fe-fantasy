@@ -1,8 +1,11 @@
-"""The lineup editor, and the state of play.
+"""The lineup editor, and where the app opens.
 
-Two routes. `/` is what a player sees on opening the app: the weekend that is
-live, when the next one locks, and what they have left to spend. `/lineup` is
-the editor for the weekend that is open.
+Two routes. `/` has no page of its own for a signed-in player: it sends them to
+whichever screen answers the question they opened the app with (see
+`landing_url`). `/lineup` is the editor for the weekend that is open, and since
+the UI refresh it also carries the facts the old front page did — when it
+locks, what is left to spend, and whether the lineup is still the one carried
+forward.
 
 There is no meeting in either URL because there is no choice of meeting: only
 the earliest unlocked weekend is editable (SPEC.md §2), so a
@@ -33,9 +36,7 @@ from flask_login import current_user, login_required
 
 from app import palette
 from app.clock import now
-from app.leagues.standings import standings_for_user
 from app.lineups import draft, service
-from app.meetings.display import fmt
 from app.lineups.service import current_season
 from app.scoring import lineups as rules
 
@@ -96,75 +97,44 @@ def _draft_from_request(state) -> tuple[list, int | None]:
     )
 
 
-def _slots(roster, lineup):
-    """A lineup as the component's five slots, or empty."""
-    if lineup is None:
-        return [], None
-    return (
-        [draft.slot_view(roster, d) for d in sorted(lineup.drivers)],
-        draft.team_slot_view(roster, lineup.team_id),
-    )
+def landing_url(season, moment: datetime) -> str:
+    """Where `/` sends a signed-in player.
+
+    The app has no front page of its own. Each of the three tabs owns one
+    question, and opening the app should land on whichever is the live one:
+
+      a weekend in progress     its scores and results, on /weekend
+      otherwise                 the editor, for the nearest unlocked weekend
+      no season, or it is over  the leagues, which are the one thing that
+                                still means something
+
+    "In progress" is `service.live_meeting`, which has its own window. A
+    redirect rather than rendering in place, so the URL, the lit tab and the
+    back button all agree about where the reader is.
+    """
+    if season is None:
+        return url_for("leagues.index")
+    live = service.live_meeting(season, moment)
+    if live is not None:
+        return url_for("meetings.weekend", m=live.sequence)
+    if service.open_meeting(season, moment) is not None:
+        return url_for("lineups.edit")
+    return url_for("leagues.index")
 
 
 @lineups_bp.route("/")
 def home():
-    """The state of play.
+    """The introduction when signed out; a redirect when signed in.
 
-    The lineup shown is the one that is **live**, not the one that is editable.
-    During a race weekend those differ: your Jeddah picks are locked and being
-    scored while the Mexico City editor is already open, and showing next
-    weekend's draft on the front page while this weekend is running would be
-    answering a question nobody asked.
+    The front page used to be a summary of the other three tabs — the live
+    weekend's lineup, the next deadline, the bank and the standings — which
+    meant every fact on it was also somewhere else, and during a race weekend
+    it was about two weekends at once. Each fact now lives on the page that
+    owns it, and `/` chooses the page.
     """
-    ctx = {"palette": palette, "season": None, "open_meeting": None}
     if not current_user.is_authenticated:
-        return render_template("lineups/home.html", **ctx)
-
-    season = current_season()
-    ctx["season"] = season
-    if season is None:
-        return render_template("lineups/home.html", **ctx)
-
-    moment = now()
-    open_meeting = service.open_meeting(season, moment)
-    ctx["open_meeting"] = open_meeting
-    if open_meeting is None:
-        return render_template("lineups/home.html", **ctx)
-
-    state = service.lineup_state(current_user, open_meeting, now=moment)
-    locked = service.latest_locked_meeting(season, moment)
-
-    if locked is not None:
-        shown_meeting = locked
-        shown_snapshot = service.effective_snapshot(current_user, locked)
-        shown_roster = service.meeting_roster(locked)
-    else:
-        shown_meeting = open_meeting
-        shown_snapshot = state.snapshot or state.previous
-        shown_roster = state.roster
-
-    drivers, team = _slots(
-        shown_roster, shown_snapshot.to_lineup() if shown_snapshot else None
-    )
-
-    ctx.update(
-        state=state,
-        # Where they stand, in every league they are in. Below the deadline and
-        # the transfer count on the page, because those two are things a player
-        # can still act on and this is the reason they came back.
-        standings=standings_for_user(current_user, season, now=moment),
-        fmt=fmt,
-        shown_meeting=shown_meeting,
-        shown_locked=locked is not None,
-        shown_drivers=drivers,
-        shown_team=team,
-        countdown=countdown(open_meeting.deadline_at, moment),
-        # Nothing committed for the open weekend, but something carried into
-        # it: the condition SPEC.md §7 asks to be visible on first load.
-        unchanged=state.snapshot is None and state.previous is not None,
-        carried_from=state.previous.meeting if state.previous else None,
-    )
-    return render_template("lineups/home.html", **ctx)
+        return render_template("lineups/home.html")
+    return redirect(landing_url(current_season(), now()))
 
 
 @lineups_bp.route("/lineup")
@@ -267,6 +237,7 @@ def edit():
         confirm=request.args.get("confirm") == "commit",
         mode="edit" if state.starting_draft else "empty",
         countdown=countdown(meeting.deadline_at, now()),
+        live=service.live_meeting(season, now()),
     )
     return render_template("lineups/edit.html", **ctx)
 

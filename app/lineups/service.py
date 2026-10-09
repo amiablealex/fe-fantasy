@@ -22,7 +22,7 @@ Storing any of them would create a second source of truth that drifts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
@@ -111,6 +111,43 @@ def latest_locked_meeting(season: Season, now: datetime | None = None) -> Meetin
     now = now or _utcnow()
     locked = [m for m in season_meetings(season) if m.is_locked(now)]
     return locked[-1] if locked else None
+
+
+# How long a weekend stays the one `/` opens on. From its deadline until a day
+# after its last round stops being provisional, so the Sunday-night and
+# Monday-morning visits land on the final score rather than jumping straight to
+# the next editor — and never more than four days after the deadline, so a
+# provider that never delivers a session cannot hold every player on one
+# weekend indefinitely.
+LIVE_AFTER_SCORING = timedelta(hours=24)
+LIVE_CAP = timedelta(days=4)
+
+
+def live_meeting(season: Season, now: datetime | None = None) -> Meeting | None:
+    """The weekend in progress, if there is one.
+
+    `latest_locked_meeting` alone is not this question: a meeting stays locked
+    for ever, and "the last weekend whose deadline has passed" is true of
+    Jeddah in April. Live is narrower — locked, and either still being scored
+    or scored within the last day.
+
+    `Round.scored_at` is when the scoring pass last wrote the round, so a
+    correction re-scored weeks later would read as freshly finished. The cap is
+    what stops that from reopening an old weekend.
+    """
+    now = now or _utcnow()
+    meeting = latest_locked_meeting(season, now)
+    if meeting is None or meeting.deadline_at is None:
+        return None
+    if now >= meeting.deadline_at + LIVE_CAP:
+        return None
+    rounds = meeting.rounds
+    if not rounds or any(
+        r.scored_at is None or r.scoring_provisional for r in rounds
+    ):
+        return meeting
+    finished = max(r.scored_at for r in rounds)
+    return meeting if now < finished + LIVE_AFTER_SCORING else None
 
 
 def first_round_number(meeting: Meeting) -> int:

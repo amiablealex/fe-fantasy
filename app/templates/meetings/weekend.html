@@ -117,6 +117,16 @@
   The results are below.</p>
 {% endif %}
 
+{#- The weekend in progress is where `/` lands, so this is the line that tells
+    a player who came for the results what to do next. A notice rather than an
+    aside: it is a state worth noticing, not a second view of this one. -#}
+{% if next_open %}
+<p class="notice">
+  {%- if next_open.deadline_at %}{{ next_open.display_name }} locks in {{ next_countdown | lower }}.
+  {%- else %}{{ next_open.display_name }} is open for picks.{% endif %}
+  <a href="{{ url_for('lineups.edit') }}">Set your lineup</a></p>
+{% endif %}
+
 {# ---- Results -----------------------------------------------------------
    A disclosure on the same page rather than a tab: collapsed, it costs a
    reader who came for their own score nothing, and the round and stage

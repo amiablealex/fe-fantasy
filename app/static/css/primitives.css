@@ -752,9 +752,8 @@
      index of itself — the shape of a qualifying session legible before a
      single name is read.
 
-     Not `.disclosure`: that one is a page region, carries a rule above it and
-     a region's worth of space, and there is one per screen. This is a group
-     that happens to be closed, and there are four of them in a column. */
+     A group that happens to be closed, and there are four of them in a
+     column — not a page region, which is a `.section`. */
   details.panel > summary {
     display: flex;
     align-items: baseline;
@@ -2065,45 +2064,9 @@
     white-space: nowrap;
   }
 
-  /* ---- Disclosure --------------------------------------------------------
-     Results, collapsed until asked for. A native <details>, so it needs no
-     JavaScript, is keyboard and screen-reader correct by default, and costs
-     nothing on a screen the reader opened to see their own score.
-
-     A mark rule and a region's worth of space above it, rather than the 3px
-     full-ink rule it used to carry. Distance separates better than weight at
-     this size, and it costs no ink. */
-  .disclosure {
-    border-block-start: var(--rule-mark) solid var(--text);
-    margin-block-start: var(--gap-region);
-  }
-
-  .disclosure > summary {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding-block: var(--space-5);
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .disclosure > summary::-webkit-details-marker { display: none; }
-
-  .disclosure__title {
-    font-family: var(--face-display);
-    font-size: var(--step-5);
-    font-weight: var(--weight-semi);
-    font-stretch: var(--display-width);
-    letter-spacing: var(--tracking-caps);
-  }
-
-  .disclosure__hint { color: var(--text-low); }
-
-  .disclosure[open] .disclosure__hint::after { content: "Hide"; }
-  .disclosure:not([open]) .disclosure__hint::after { content: "Show"; }
-
-  .disclosure__body { padding-block-end: var(--space-8); }
+  /* `.disclosure` went with the old front page in the UI refresh, its last
+     caller. A group that opens is `details.panel`; a page region is a
+     `.section` with a `.section-head`. */
 
   /* ---- Results -----------------------------------------------------------
      What was once the outer disclosure. Qualifying now discloses per section
@@ -2496,7 +2459,7 @@
   @supports (interpolate-size: allow-keywords) and (selector(::details-content)) {
     :root { interpolate-size: allow-keywords; }
 
-    :is(.disclosure, details.panel)::details-content {
+    details.panel::details-content {
       block-size: 0;
       /* `clip` is what stops the content spilling mid-transition, and it clips
          in both axes — which took the personal mark with it. Every "this is
@@ -2515,7 +2478,7 @@
         content-visibility var(--dur) allow-discrete;
     }
 
-    :is(.disclosure, details.panel)[open]::details-content { block-size: auto; }
+    details.panel[open]::details-content { block-size: auto; }
   }
 
   /* A results fragment arrives. HTMX puts `htmx-settling` on swapped-in

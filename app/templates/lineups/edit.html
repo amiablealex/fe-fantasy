@@ -292,6 +292,17 @@
 
 </div>{# /#editor #}
 
+{#- Outside the editor region on purpose: inside it, this link would inherit
+    `hx-select="#editor"`, fetch the weekend page, find no editor in it and
+    swap nothing (§11). During a race weekend `/` lands on the results, so this
+    is the way back to them from here. -#}
+{% if live %}
+<div class="aside">
+  <a class="aside__link" href="{{ url_for('meetings.weekend', m=live.sequence) }}">Scores
+    and results for {{ live.display_name }}</a>
+</div>
+{% endif %}
+
 {# Host for an HTMX-loaded driver or team profile. Deliberately outside the
    editor region: `hx-boost` swaps `#editor` wholesale on every draft change,
    and a host inside it would take an open sheet with it. #}
