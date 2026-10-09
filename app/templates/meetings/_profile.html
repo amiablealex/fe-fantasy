@@ -136,13 +136,14 @@ rather than rounded.</p>
    that season in full, and repeating its total two inches lower invites the
    reader to check the arithmetic against a figure that is the same figure.
 
-   Below a heavy rule, because the unit is the same but the scope is not — and
-   a reader scanning down must not take the last row of one table for the first
-   row of the other. #}
+   On a band, because the unit is the same but the scope is not — and a reader
+   scanning down must not take the last row of one table for the first row of
+   the other. It was `.phistory`, a byte-for-byte copy of `.panel`, until the
+   UI refresh. #}
 {% macro history_table(bridge, profile) %}
 {% if profile.history %}
-<div class="phistory">
-  <h4 class="phistory__title">Season history</h4>
+<div class="panel">
+  <h4 class="panel__title">Season history</h4>
   <div class="ruled ruled--tight">
     {% for row in profile.history %}
     <div class="split">

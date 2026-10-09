@@ -64,9 +64,20 @@
     --ink-050: oklch(0.960 0.003 265);   /* recessed fill */
     --ink-100: oklch(0.910 0.004 265);   /* hairline */
     --ink-200: oklch(0.830 0.005 265);   /* rule with intent */
-    --ink-400: oklch(0.680 0.006 265);   /* lowest legible text */
-    --ink-600: oklch(0.520 0.008 265);   /* secondary text */
+    --ink-300: oklch(0.760 0.006 265);   /* faint — seen, never read */
+    --ink-400: oklch(0.680 0.006 265);   /* neutral stripe; ink-on-ink low */
+    --ink-500: oklch(0.540 0.008 265);   /* lowest legible text — 4.9:1 */
+    --ink-700: oklch(0.420 0.010 265);   /* secondary text — 8.2:1 */
     --ink-900: oklch(0.215 0.012 265);   /* primary text */
+
+    /* The UI refresh split the ramp. --ink-400 was the lowest text step at
+       2.8:1 on paper, under the 4.5:1 WCAG AA floor, and it was the colour of
+       every `.label` — half the words on a screen were set in a grey that
+       did not quite read, which was most of the "empty" feeling. Text that
+       has to be read now starts at --ink-500 (4.9:1 on paper, 4.5:1 on the
+       recessed ground); text that only has to be seen — a nil dot, a flat
+       arrow — has its own step so nothing legible borrows it. Mid moved down
+       to keep three distinct steps. */
 
     /* Team colour clamps. Provider hex values are brand primaries chosen
        against Formula E's very dark identity, so their own lightness is
@@ -120,6 +131,7 @@
     --step-5: 1.25rem;     /* 20px — display floor */
     --step-6: 1.75rem;     /* 28px — a pick total */
     --step-7: 2.75rem;     /* 44px — a round number */
+    --step-8: 3.5rem;      /* 56px — the inked block's figure, and only that */
 
     --face-text: "Archivo", system-ui, sans-serif;
     --face-display: "Anybody", "Archivo", sans-serif;
@@ -219,8 +231,10 @@
                               earned otherwise.
          --surface-recessed   a region read as a unit and then left: a panel,
                               a bracket section, a lineup slot, a form control.
-         --ink-900            the verdict block. One per screen, and it carries
-                              the single figure the screen exists to give.
+         --surface-inked      the verdict block. One per screen, and it carries
+                              the single figure the screen exists to give —
+                              with a sub-line and at most one action since the
+                              UI refresh.
 
        Four constraints, which matter more than the value:
 
@@ -251,8 +265,21 @@
        ---------------------------------------------------------------------- */
 
     --text: var(--ink-900);
-    --text-mid: var(--ink-600);
-    --text-low: var(--ink-400);
+    --text-mid: var(--ink-700);
+    --text-low: var(--ink-500);
+    --text-faint: var(--ink-300);
+
+    /* The car number behind a slot's name: barely inked on purpose. */
+    --ghost: var(--ink-100);
+
+    /* The inked block. It carries a label, a figure, a sub-line and at most
+       one action, so it needs the page's three steps in reverse rather than
+       one hand-picked grey. */
+    --surface-inked: var(--ink-900);
+    --on-ink: var(--ink-000);
+    --on-ink-mid: var(--ink-200);              /* 10.4:1 on ink */
+    --on-ink-low: var(--ink-400);              /*  6.1:1 on ink */
+    --on-ink-rule: oklch(0.360 0.010 265);
 
     --rule: var(--ink-100);
     --rule-strong: var(--ink-200);

@@ -72,6 +72,10 @@
   }
 
   ::selection { background: var(--ink-900); color: var(--ink-000); }
+
+  /* The browser's blue was the one hue on the account page that was not a
+     team's. */
+  input[type="checkbox"] { accent-color: var(--text); }
 }
 
 
@@ -145,6 +149,24 @@
      between two blocks belongs to the page's spacing scale rather than to
      either block's type size. */
   .prose + .prose { margin-block-start: var(--space-5); }
+
+  /* ---- Flow ---------------------------------------------------------------
+     Added in the UI refresh. Some blocks carried a top margin and some carried
+     none, so whether two blocks had a gap depended on which pair happened to
+     be adjacent: "Carried forward" sat flush against the team slot, the
+     deadline sat flush against the meeting nav.
+
+     The page owns the default now. Every block in `main` — and in the
+     editor's swappable region, which wraps nearly everything on that page —
+     is one --gap-block from the last. This is the layout layer, so any
+     component that states its own spacing (a panel's region gap, a lineup's
+     tighter one) still wins without needing to know this rule exists.
+
+     The top of the page belongs to `main` too. Before this, a page with a
+     title began 24px under the tabs and a page opening on the meeting nav
+     began 6px under them. */
+  main { padding-block-start: var(--space-7); }
+  :where(main, #editor) > * + * { margin-block-start: var(--gap-block); }
 }
 
 
@@ -167,25 +189,16 @@
     font-feature-settings: "case" 1;
   }
 
-  /* ---- Section heading ---------------------------------------------------
-     One treatment, used by every region that names itself: a panel, a bracket
-     section, the season history block. Before Phase 8 there were four
-     different ones — `.label` on the account page, condensed bold caps in the
-     bracket and in the history, and the display face in a disclosure — each
-     compensating for the absence of a heading by wearing a heavy rule.
+  /* ---- Headings ----------------------------------------------------------
+     Three levels, and only three, since the UI refresh:
 
-     Text face rather than display: the display face is for figures, and a
-     section title is a word. What separates it from the rows below is the
-     ground it sits on, not its size. */
-  .heading {
-    display: block;
-    font-size: var(--step-2);
-    font-weight: var(--weight-bold);
-    font-stretch: var(--width-condensed);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-label);
-    color: var(--text);
-  }
+       page     `.page-title`     the display face at the meeting name's size,
+                                  so every screen opens on the same word
+       region   `.section-head`   the wordmark's two stripes, then condensed
+                                  caps — see NAVIGATION
+       group    `.panel__title`   condensed caps on a band — see THE PANEL
+
+     There were five, plus an unused `.heading`, which is gone. */
 
   /* ---- Team name ---------------------------------------------------------
      Condensed caps at --step-2. Thirty characters on a 360px phone, no
@@ -565,15 +578,22 @@
   .table--rules td { padding-block: var(--space-3); }
   .table--rules .c-num { font-weight: var(--weight-semi); white-space: nowrap; }
 
+  /* The meeting name's treatment, so a page with a title and a page with the
+     meeting nav open on the same 28px word. Its spacing belongs to `main`'s
+     flow. A word in the display face is a standing divergence from the §1
+     scope rule; the refresh made it larger rather than introducing it. */
   .page-title {
     font-family: var(--face-display);
-    font-size: var(--step-5);
+    font-size: var(--step-6);
     font-weight: var(--display-weight);
     font-stretch: var(--display-width);
-    line-height: var(--leading-tight);
-    letter-spacing: var(--tracking-display);
-    margin-block: var(--space-7) var(--gap-block);
+    line-height: 1.05;
+    letter-spacing: var(--tracking-caps);
+    margin-block: 0;
   }
+
+  /* A page's first band sits under its title, not a region away from it. */
+  .page-title + .panel { margin-block-start: var(--space-7); }
 
   /* ---- Title bar ---------------------------------------------------------
      A page title with one control on its line. The control is a destination
@@ -610,7 +630,7 @@
   /* ---- Notices ----------------------------------------------------------
      A flashed message. Same idiom as a marked row: a heavy rule in the
      reserved gutter, not a tinted card with a rounded corner. */
-  .notices { margin-block-start: var(--gap-block); }
+  .notices { margin-block: var(--gap-block) 0; }
 
   .notice {
     border-inline-start: var(--mark-width) solid var(--mark);
@@ -619,6 +639,19 @@
   }
   .notice + .notice { margin-block-start: var(--space-4); }
   .notice--error { border-inline-start-color: var(--error); color: var(--error); }
+
+  /* ---- Note --------------------------------------------------------------
+     A sentence the reader has to read, under the thing it explains. Until the
+     UI refresh these were `.status` — condensed, tracked, uppercase and low,
+     which is right for "DNF" and wrong for "Carried forward — no changes were
+     committed for this weekend". A sentence set as metadata reads as metadata
+     nobody needs. */
+  .note {
+    font-size: var(--step-3);
+    line-height: var(--leading-prose);
+    color: var(--text-mid);
+    max-inline-size: var(--measure-prose);
+  }
 }
 
 
@@ -961,9 +994,10 @@
     white-space: nowrap;
   }
 
+  /* Archivo, not the display face: §1 keeps Anybody out of table cells, and
+     at 13px it was the one place it broke that rule. */
   .table .c-pos {
-    font-family: var(--face-display);
-    font-weight: var(--weight-bold);
+    font-weight: var(--weight-semi);
     font-variant-numeric: tabular-nums;
     text-align: end;
     inline-size: 1px;
@@ -1109,7 +1143,7 @@
 
   .ptable tfoot .ptable__tp { font-size: var(--step-3); }
 
-  .pcell__nil { color: var(--ink-100); }
+  .pcell__nil { color: var(--text-faint); }
 
   .ptable--team { font-size: var(--step-2); font-stretch: var(--width-narrow); }
 
@@ -1141,34 +1175,8 @@
     margin-block-start: var(--space-5);
   }
 
-  /* ---- Season history ----------------------------------------------------
-     Same unit as the table above it, different scope — and a reader scanning
-     down must not take the last row of one table for the first row of the
-     other.
-
-     It used to say that with a 3px full-ink rule, which at 360px is the
-     loudest mark on the page for a block of two rows. It is a band now: the
-     ground states the change of scope, the heading names it, and one more
-     black line comes off the screen. */
-  .phistory {
-    background: var(--surface-recessed);
-    margin-inline: calc(-1 * var(--page-pad));
-    padding: var(--space-5) var(--page-pad) var(--space-6);
-    margin-block-start: var(--gap-region);
-  }
-
-  .phistory__title {
-    display: block;
-    margin: 0 0 var(--space-4);
-    font-size: var(--step-2);
-    font-weight: var(--weight-bold);
-    font-stretch: var(--width-condensed);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-label);
-  }
-
-  .phistory .ruled > * { border-block-end-color: var(--rule-strong); }
-  .phistory .ruled > :first-child { border-block-start-color: var(--rule-strong); }
+  /* Season history is a `.panel` since the UI refresh. It was `.phistory`, a
+     byte-for-byte copy of the panel's rules under a second name. */
 }
 
 
@@ -1201,9 +1209,15 @@
 
      Built as a stack so later lines — this week's average, the highest score
      in the league — drop in beneath without a redesign. */
+  /* The UI refresh gave it a sub-line and at most one action, so the deadline
+     can take the block on a screen that has no score yet — the editor, and a
+     weekend before it locks. Still one figure. The action sits inside because
+     "when does it lock" and "go and set it" are one thought. */
   .verdict {
-    background: var(--ink-900);
-    color: var(--ink-000);
+    display: grid;
+    gap: var(--space-3);
+    background: var(--surface-inked);
+    color: var(--on-ink);
     margin-block-start: var(--gap-block);
     padding: var(--space-5) var(--space-6);
   }
@@ -1215,12 +1229,49 @@
     gap: var(--space-5);
   }
 
-  .verdict__label { color: var(--ink-200); }
+  .verdict__label { color: var(--on-ink-mid); }
 
+  /* §1: weight 700, and a named size. It was a raw 3.4rem at 800. */
   .verdict__figure {
-    font-size: 3.4rem;
+    font-size: var(--step-8);
     line-height: 0.82;
-    font-weight: var(--weight-display);
+    font-weight: var(--display-weight);
+  }
+
+  /* "5 days": the number is the figure, the unit is a label beside it. */
+  .verdict__value {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .verdict__unit {
+    font-size: var(--step-2);
+    font-weight: var(--weight-semi);
+    font-stretch: var(--width-condensed);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--on-ink-mid);
+  }
+
+  .verdict__sub {
+    font-size: var(--step-2);
+    line-height: var(--leading-prose);
+    color: var(--on-ink-low);
+  }
+
+  .verdict__actions {
+    display: flex;
+    justify-content: flex-end;
+    border-block-start: var(--rule-hair) solid var(--on-ink-rule);
+    margin-block-start: var(--space-3);
+    padding-block-start: var(--space-5);
+  }
+
+  .verdict .actions__commit {
+    background: var(--on-ink);
+    border-color: var(--on-ink);
+    color: var(--text);
   }
 
   /* ---- Slot --------------------------------------------------------------
@@ -1311,7 +1362,7 @@
     inset-inline-end: -0.06em;
     font-size: 4.2rem;
     line-height: 0.8;
-    color: var(--ink-100);
+    color: var(--ghost);
     pointer-events: none;
     user-select: none;
   }
@@ -1680,10 +1731,12 @@
   }
 
   /* Dimmed, but never disabled: taking it is legal, it just has a consequence
-     worth seeing first. */
-  .option--noted .option__name { color: var(--text-mid); }
-  .option--noted .option__body,
-  .option--noted .option__pick .option__body { opacity: 0.45; }
+     worth seeing first. Ink rather than opacity, for the reason the bracket
+     gives: opacity dulls the team stripe, and the stripe is the recognition
+     aid. */
+  .option--noted .option__name,
+  .option--noted .team-name,
+  .option--noted .u-low { color: var(--text-low); }
   .option--noted .option__note { color: var(--text); font-weight: var(--weight-medium); }
 
   .option--current .option__name { font-weight: var(--weight-semi); }
@@ -1895,7 +1948,11 @@
 
   .mnav__arrow:hover, .mnav__arrow:focus-visible { border-color: var(--text); }
 
-  .mnav__arrow.is-flat { color: var(--ink-100); border-color: var(--ink-100); }
+  .mnav__arrow.is-flat { color: var(--rule); border-color: var(--rule); }
+
+  /* The masthead's spacers are not arrows, flat or otherwise. Bordered, they
+     read as two disabled buttons. */
+  .mnav__arrow.is-flat:empty { border-color: transparent; }
 
   .mnav__name {
     display: flex;
@@ -2059,20 +2116,46 @@
 
      The heading and the rule survive it, because the boundary was doing real
      work: the page above is your weekend and the page below is everybody's. */
-  .results {
-    margin-block-start: var(--gap-region);
-    border-block-start: var(--rule-mark) solid var(--text);
+  .results { margin-block-start: var(--gap-region); }
+
+  /* ---- Region heading -----------------------------------------------------
+     The middle of the three heading levels, added in the UI refresh. A region
+     announces itself with the wordmark's two stripes, then condensed caps at
+     prose size: the app's own mark rather than an ornament, so a region reads
+     as part of the same application as the top of the page.
+
+     It replaces the mark rule `.results` carried above its title, the way a
+     fill replaces a rule. And it takes the results title out of the display
+     face, which §1 reserves for figures. */
+  .section { margin-block-start: var(--gap-region); }
+
+  .section-head,
+  .results__title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding-block-end: var(--space-5);
+    font-size: var(--step-4);
+    font-weight: var(--weight-bold);
+    font-stretch: var(--width-condensed);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--text);
   }
 
-  .results__title {
-    display: block;
-    padding-block: var(--space-5);
-    font-family: var(--face-display);
-    font-size: var(--step-5);
-    font-weight: var(--weight-semi);
-    font-stretch: var(--display-width);
-    letter-spacing: var(--tracking-caps);
+  .section-head::before,
+  .results__title::before {
+    content: "";
+    flex: none;
+    inline-size: var(--stripe-width);
+    block-size: 0.78em;
+    background: var(--text);
+    box-shadow: var(--stripe-width) 0 0 var(--text-low);
+    margin-inline-end: var(--stripe-width);
   }
+
+  .section-head__meta { margin-inline-start: auto; }
 
   .results__body { padding-block-end: var(--space-8); }
 
@@ -2260,7 +2343,7 @@
     text-align: right;
   }
 
-  .bracket__nil { color: var(--text-low); }
+  .bracket__nil { color: var(--text-faint); }
 
   /* ---- The personal mark, on a bracket row -------------------------------
      `.is-yours` hangs its rule off `> :first-child`, which is right for a
@@ -2284,6 +2367,68 @@
     inline-size: var(--mark-width);
     background: var(--mark);
   }
+}
+
+
+/* ===========================================================================
+   THE UI REFRESH
+   Three pieces with no single home among the sections above.
+   =========================================================================== */
+
+@layer components {
+  /* ---- Entries -----------------------------------------------------------
+     A ruled list whose rows are things you go to: leagues. The name is what
+     the reader looks for, so it is set at prose size; the position is the
+     reason they came, so it is a figure. */
+  .rowname {
+    font-size: var(--step-4);
+    font-weight: var(--weight-semi);
+  }
+
+  .rowmeta { display: block; margin-block-start: var(--space-2); }
+
+  .ruled--entries > * { padding-block: var(--space-5); }
+  .ruled--entries .split { align-items: center; }
+  .ruled--entries .figure { font-size: var(--step-6); line-height: 1; }
+
+  /* ---- Team spine --------------------------------------------------------
+     Team hues are the only chroma budget the system has, and they were spent
+     as two 3px stripes beside an 11px team name. They move to the leading edge
+     of the row and run the full height of the name and the team together —
+     the slot's band, at table scale. A classification gains a coloured edge
+     that can be scanned down by team, and the team name now aligns with the
+     driver's name above it.
+
+     Nothing in the markup changes: the stripes are already inside each cell,
+     and `:has()` keeps this off a cell without them — the standings table's
+     names and the weekend menu's rows.
+
+     The personal mark lives in the gutter outside the row, so the two never
+     meet. Colour still carries nothing alone: the team name is always there.
+     A divergence from §1, which has the stripes beside the name. */
+  :is(.table td.c-name, .bracket__who, .option__body):has(> .team-marks) {
+    position: relative;
+    padding-inline-start: calc(2 * var(--stripe-width) + var(--space-4));
+  }
+
+  :is(.table td.c-name, .bracket__who, .option__body) > .team-marks {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: var(--space-1);
+  }
+
+  .table td.c-name > .team-marks { inset-block: var(--space-3); }
+
+  :is(.table td.c-name, .bracket__who, .option__body) > .team-marks .team-mark {
+    block-size: auto;
+  }
+
+  /* ---- Top of the page ---------------------------------------------------
+     `main` owns the space under the tabs (see Flow), so whichever component
+     opens the page does not add its own margin to it. Last in the layer, and
+     specific enough to beat a component's own margin. */
+  main > :first-child,
+  #editor > :first-child { margin-block-start: 0; }
 }
 
 
