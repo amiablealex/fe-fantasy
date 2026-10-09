@@ -45,22 +45,13 @@
    lineup is a second editor, and the two would drift. #}
 {% if not locked %}
 
-<div class="slab">
-  <span class="label">Locks in</span>
-  <span class="figure figure--round num">{{ countdown }}</span>
-</div>
-{% if meeting.deadline_at %}
-<p class="status">{{ meeting.deadline_at | local }}</p>
-{% endif %}
-
 {% if editable %}
-<div class="actions">
-  <span></span>
-  <a class="actions__commit" href="{{ url_for('lineups.edit') }}">Set your lineup</a>
-</div>
+{{ ui.deadline(countdown, meeting.deadline_at,
+               action_url=url_for('lineups.edit'), action_label='Set your lineup') }}
 {% else %}
-<p class="prose u-mid">Picks for this weekend open once the weekend before it
-  has locked.</p>
+{{ ui.deadline(countdown, meeting.deadline_at) }}
+<p class="note">Picks for this weekend open once the weekend before it has
+  locked.</p>
 {% endif %}
 
 {# ---- After the deadline ------------------------------------------------- #}
@@ -134,7 +125,7 @@
    it. #}
 {% if results %}
 <section class="results" id="results">
-  <h2 class="results__title">Results</h2>
+  <h2 class="results__title">{{ 'Results' if results.has_results else 'Schedule' }}</h2>
   <div class="results__body" id="results-body">
     {% include "meetings/_results_body.html" %}
   </div>

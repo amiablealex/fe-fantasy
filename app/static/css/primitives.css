@@ -157,8 +157,9 @@
      deadline sat flush against the meeting nav.
 
      The page owns the default now. Every block in `main` — and in the
-     editor's swappable region, which wraps nearly everything on that page —
-     is one --gap-block from the last. This is the layout layer, so any
+     editor's swappable region, which wraps nearly everything on that page,
+     and in the results body, which HTMX swaps — is one --gap-block from the
+     last. This is the layout layer, so any
      component that states its own spacing (a panel's region gap, a lineup's
      tighter one) still wins without needing to know this rule exists.
 
@@ -166,7 +167,7 @@
      title began 24px under the tabs and a page opening on the meeting nav
      began 6px under them. */
   main { padding-block-start: var(--space-7); }
-  :where(main, #editor) > * + * { margin-block-start: var(--gap-block); }
+  :where(main, #editor, .results__body) > * + * { margin-block-start: var(--gap-block); }
 }
 
 

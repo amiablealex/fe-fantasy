@@ -13,6 +13,7 @@ wherever the claim allows it (SPEC.md §11).
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -250,9 +251,11 @@ def test_the_editor_has_no_such_link_between_weekends(
 
 
 def test_the_editor_names_the_deadline(client, player, season, grid, calendar):
+    """The number is the figure and the unit a label beside it."""
     response = client.get("/lineup")
     assert b"City 2" in response.data
-    assert b"7 days" in response.data
+    assert re.search(rb'verdict__figure[^>]*>7</span>\s*<span class="verdict__unit">days',
+                     response.data)
 
 
 def test_the_bank_is_on_the_editor(db, client, player, season, grid, calendar):
@@ -275,3 +278,53 @@ def test_grace_says_free_rather_than_a_number(
     response = client.get("/lineup")
     assert b'class="budget' not in response.data
     assert b'class="notice"' in response.data
+
+
+def test_a_carried_lineup_says_so_on_the_editor(
+    db, client, player, season, grid, calendar
+):
+    _seed(db, player, calendar[0], grid.lineup())
+    response = client.get("/lineup")
+    assert b'class="note"' in response.data
+    assert b"City 1" in response.data
+
+
+def test_a_carried_lineup_is_not_unsaved_changes(
+    db, client, player, season, grid, calendar
+):
+    """Nothing is stored for meeting 2, but nothing has been touched either.
+    The carried lineup scores as it stands, so a caution bar would be false."""
+    _seed(db, player, calendar[0], grid.lineup())
+    response = client.get("/lineup")
+    assert b"problem--caution" not in response.data
+
+
+def test_the_note_goes_once_the_open_weekend_is_committed(
+    db, client, player, season, grid, calendar
+):
+    _seed(db, player, calendar[0], grid.lineup())
+    _seed(db, player, calendar[1], grid.lineup(driver_teams=(0, 1, 2, 5)), cost=1)
+    response = client.get("/lineup")
+    assert b'class="note"' not in response.data
+
+
+def test_an_unpublished_deadline_is_not_a_countdown(
+    client, player, season, grid, make_meeting
+):
+    """"Locks in TBC" is not a sentence."""
+    make_meeting(1, deadline_at=None)
+    for url in ("/lineup", "/weekend?m=1"):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert b"Locks in" not in response.data
+        assert b"TBC" in response.data
+
+
+def test_a_carried_lineup_offers_a_save_not_transfers(
+    db, client, player, season, grid, calendar
+):
+    """Nothing has changed, so there is nothing to reset and nothing to spend."""
+    _seed(db, player, calendar[0], grid.lineup())
+    response = client.get("/lineup")
+    assert b"actions__reset" not in response.data
+    assert b"confirm=commit" in response.data

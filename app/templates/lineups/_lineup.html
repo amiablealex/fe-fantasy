@@ -146,6 +146,41 @@
 {% endmacro %}
 
 
+{# The deadline, in the same inked block — on a screen that has no score yet.
+
+   The editor and a weekend before it locks have no total to give, and their
+   answer is when the lineup locks. Same block, same place under the meeting
+   bar, so the three states of a weekend read as one screen changing rather
+   than three screens. The meeting bar above names the weekend, so this does
+   not.
+
+   "5 days" is split: the number is the figure, the unit a label beside it.
+   With no deadline yet the figure is TBC and the label changes with it —
+   "Locks in TBC" is not a sentence. `action` is the one control the block may
+   carry; the editor passes none, because its commit bar is the action. #}
+{% macro deadline(countdown, deadline_at, action_url=none, action_label=none) %}
+{%- set head, _, unit = countdown.partition(' ') -%}
+<div class="verdict">
+  <div class="verdict__main">
+    <span class="verdict__label label">{{ 'Locks in' if deadline_at else 'Deadline' }}</span>
+    <span class="verdict__value">
+      <span class="verdict__figure figure num">{{ head if deadline_at else 'TBC' }}</span>
+      {%- if deadline_at and unit %}<span class="verdict__unit">{{ unit }}</span>{% endif %}
+    </span>
+  </div>
+  <p class="verdict__sub">
+    {%- if deadline_at %}{{ deadline_at | local }}
+    {%- else %}Set once the session times are published. Picks are open until then.{% endif -%}
+  </p>
+  {% if action_url %}
+  <div class="verdict__actions">
+    <a class="actions__commit" href="{{ action_url }}">{{ action_label }}</a>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+
 {# Disclosed on tap, never shown by default.
 
    Each round is its own block with its own heading, because a double-header

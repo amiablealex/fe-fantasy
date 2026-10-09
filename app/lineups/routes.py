@@ -238,6 +238,12 @@ def edit():
         mode="edit" if state.starting_draft else "empty",
         countdown=countdown(meeting.deadline_at, now()),
         live=service.live_meeting(season, now()),
+        # Nothing committed for this weekend, but a lineup carried into it:
+        # the condition SPEC.md §7 asks to be visible on first load.
+        carried_from=(
+            state.previous.meeting
+            if state.snapshot is None and state.previous is not None else None
+        ),
     )
     return render_template("lineups/edit.html", **ctx)
 

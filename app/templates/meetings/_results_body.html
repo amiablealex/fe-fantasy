@@ -37,6 +37,13 @@
   {% endif %}
 {% else %}
   {{ res.round_switch(meeting_rounds, shown_round, stage, sequence, base) }}
-  <p class="prose u-mid">Not raced yet. The weekend&#8217;s schedule, as published.</p>
+  {#- Before the provider publishes session times there is no schedule to
+      show, and "All times BST" above an empty list read as a broken page. -#}
+  {% if schedule %}
+  <p class="note">Not raced yet. The weekend&#8217;s schedule, as published.</p>
   {{ res.schedule(schedule) }}
+  {% else %}
+  <p class="note">Not raced yet. Session times appear here once they are
+    published.</p>
+  {% endif %}
 {% endif %}
