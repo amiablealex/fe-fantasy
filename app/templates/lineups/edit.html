@@ -38,13 +38,26 @@
 {#- The same bar every scored view opens with, minus the arrows: only one
     weekend is editable (§2), so arrows here would advertise navigation the
     application refuses. Same geometry, so the editor is recognisably the same
-    application as the weekend it will be scored on. -#}
+    application as the weekend it will be scored on.
+
+    Then the deadline, in the inked block a scored weekend gives its total.
+    Since the UI refresh this is the first screen most players see between
+    race weekends — `/` lands here — so it carries what the front page did:
+    when it locks, what is left to spend, and whether this is still the lineup
+    carried forward. -#}
 {% set free = state.budget.unlimited %}
+{#- A carried lineup is `dirty` — nothing is stored for this weekend — with
+    nothing changed, so it is offered as a save rather than as transfers, and
+    there is nothing to reset. Before the UI refresh this read "Commit
+    transfers" beside a budget saying "No changes", which mattered less while
+    the editor was not the first screen a player saw. -#}
+{% set saving = mode == 'empty' or free or diff.cost == 0 %}
 {{ nav_ui.meeting_masthead(
      meeting.display_name,
      'Round' ~ ('s' if meeting.rounds | length > 1 else '') ~ ' '
-     ~ (meeting.rounds | map(attribute='round_number') | join(' & '))
-     ~ ' · locks in ' ~ countdown) }}
+     ~ (meeting.rounds | map(attribute='round_number') | join(' & '))) }}
+
+{{ ui.deadline(countdown, meeting.deadline_at) }}
 
 {% for message in problems %}{{ ui.problem(message) }}{% endfor %}
 
@@ -59,9 +72,14 @@
     and the broken rule is the one to act on first. Suppressed when the draft
     is incomplete, because "3 of 5 slots filled" already says that and there is
     nothing to save yet. -#}
-{% if dirty and complete and not problems %}
+{#- `unsaved.has_changes` rather than `dirty`. A lineup carried forward has
+    nothing stored for this weekend, so `dirty` is true before the player has
+    touched anything — and "Unsaved changes" on a lineup that will score as it
+    stands is the opposite of what it means. The commit button still reads
+    `dirty`, so the carried lineup can be saved explicitly. -#}
+{% if unsaved.has_changes and complete and not problems %}
 {{ ui.problem(
-     'Unsaved changes. ' ~ ('Save your lineup' if mode == 'empty' or free
+     'Unsaved changes. ' ~ ('Save your lineup' if saving
                             else 'Commit your transfers') ~ ' to keep them.',
      level='caution') }}
 {% endif %}
@@ -79,6 +97,15 @@
 {{ ui.lineup(palette, edit_drivers, edit_team, state=mode,
              base_url=draft_url(draft_drivers, draft_team),
              changed_ids=(unsaved.changed_ids if free else diff.changed_ids)) }}
+
+{#- What the front page called "unchanged since". Stated as a fact rather than
+    a warning: an unchanged lineup is a legitimate choice, and a player who
+    forgets a month still scores. Gone the moment the draft differs, because
+    then it is no longer true. -#}
+{% if carried_from and not unsaved.has_changes %}
+<p class="note">Carried from {{ carried_from.display_name }}. It scores for
+  {{ meeting.display_name }} as it stands unless you change it.</p>
+{% endif %}
 
 {% if free %}
 {#- Grace. Not a budget of zero and not a budget of two: a different sentence,
@@ -105,7 +132,7 @@
     anything to save is measured against what is stored for this one, and for a
     first-ever lineup those are not the same question. -#}
 <div class="actions">
-  {% if mode == 'edit' and dirty %}
+  {% if mode == 'edit' and unsaved.has_changes %}
   <a class="actions__reset" href="{{ base }}">Reset all</a>
   {% elif mode == 'empty' %}
   <span class="label">{{ filled }} of 5 slots filled</span>
@@ -115,7 +142,7 @@
 
   {% if complete and not problems and dirty %}
   <a class="actions__commit" href="{{ draft_url(draft_drivers, draft_team) }}&amp;confirm=commit">
-    {%- if mode == 'empty' or free %}Save lineup
+    {%- if saving %}Save lineup
     {%- else %}Commit transfer{{ '' if diff.cost == 1 else 's' }}{% endif -%}
   </a>
   {% else %}
@@ -131,7 +158,7 @@
 {% if confirm and complete and not problems %}
 <dialog class="sheet sheet--narrow" data-modal>
   <div class="sheet__head">
-    <span class="u-semi">{{ 'Save lineup' if mode == 'empty' or free else 'Confirm transfers' }}</span>
+    <span class="u-semi">{{ 'Save lineup' if saving else 'Confirm transfers' }}</span>
     <a class="sheet__close" href="{{ draft_url(draft_drivers, draft_team) }}">Cancel</a>
   </div>
   <div class="sheet__body">
@@ -141,7 +168,7 @@
         figure that turns out not to apply. The out-and-in summary still shows
         where there is something to summarise: what changed is a fair question
         even when it costs nothing. -#}
-    {% if mode == 'edit' and not free %}
+    {% if mode == 'edit' and not saving %}
       {{ ui.transfer_summary(palette, diff) }}
     {% elif mode == 'edit' and free and unsaved.has_changes %}
       {#- `unsaved`, not `diff`: the dialog confirms what is about to be saved,
@@ -291,6 +318,17 @@
 {% endif %}
 
 </div>{# /#editor #}
+
+{#- Outside the editor region on purpose: inside it, this link would inherit
+    `hx-select="#editor"`, fetch the weekend page, find no editor in it and
+    swap nothing (§11). During a race weekend `/` lands on the results, so this
+    is the way back to them from here. -#}
+{% if live %}
+<div class="aside">
+  <a class="aside__link" href="{{ url_for('meetings.weekend', m=live.sequence) }}">Scores
+    and results for {{ live.display_name }}</a>
+</div>
+{% endif %}
 
 {# Host for an HTMX-loaded driver or team profile. Deliberately outside the
    editor region: `hx-boost` swaps `#editor` wholesale on every draft change,

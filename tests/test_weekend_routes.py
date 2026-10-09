@@ -27,6 +27,12 @@ def test_opens_on_the_latest_scored_weekend():
     assert default_sequence(REFS, 2, 3) == 2
 
 
+def test_the_weekend_in_progress_comes_first():
+    """Before its first round is scored, "latest scored" is still the weekend
+    before it. The tab has to open where `/` lands."""
+    assert default_sequence(REFS, 2, None, live=3) == 3
+
+
 def test_falls_back_to_the_open_weekend_before_the_season_starts():
     """Nothing has been scored, so the only thing to show is what is next."""
     assert default_sequence(REFS, None, 1) == 1

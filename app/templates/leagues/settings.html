@@ -15,9 +15,10 @@
 {% block content %}
 <h1 class="page-title">{{ league.name }}</h1>
 
-<p class="status status--right">
-  <a href="{{ url_for('leagues.detail', league_id=league.id) }}">Back to the table</a>
-</p>
+<div class="aside">
+  <a class="aside__link" href="{{ url_for('leagues.detail', league_id=league.id) }}">Back
+    to the table</a>
+</div>
 
 {#- ---- Members ---------------------------------------------------------
     A band that opens, because at fifty members this is the longest thing on

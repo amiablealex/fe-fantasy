@@ -1,9 +1,15 @@
 {% extends "base.html" %}
-{% import "lineups/_lineup.html" as ui %}
+
+{#- Signed out only. A signed-in player never sees this template: `/` sends
+    them to the weekend in progress, the editor, or their leagues — see
+    `landing_url` in `app/lineups/routes.py`.
+
+    Until the UI refresh this was the front page, a summary of the other three
+    tabs: the live weekend's lineup, the next deadline, the bank and the
+    standings. Every fact on it was also somewhere else, and during a race
+    weekend it was about two weekends at once. -#}
 
 {% block content %}
-
-{% if not current_user.is_authenticated %}
 <h1 class="page-title">{{ config.APP_NAME }}</h1>
 <div class="prose">
   <p>Pick four drivers and a team. They score from real race weekends across
@@ -11,142 +17,4 @@
   <p><a href="{{ url_for('auth.login') }}">Sign in</a> or
      <a href="{{ url_for('auth.register') }}">create an account</a>.</p>
 </div>
-
-{% elif not season or not open_meeting %}
-<h1 class="page-title">Your lineup</h1>
-
-{% if not season %}
-{#- The pre-season. Production sits here from registration until the provider
-    publishes the Season 13 calendar, which is most of the autumn, and "come
-    back later" was the whole of what the page said. Leagues carry no season,
-    so they are the one thing that genuinely works now — and setting one up
-    before anyone else arrives is worth doing early rather than on the eve of
-    Jeddah, when there is no email to remind anybody. -#}
-<p class="prose">No season has been synced yet. Picks open as soon as the
-  calendar lands — the app checks once a day and will pick it up on its own.</p>
-<p class="prose">In the meantime you can
-  <a href="{{ url_for('leagues.new') }}">start a league</a> or
-  <a href="{{ url_for('leagues.join') }}">join one with a code</a>.</p>
-
-{% else %}
-{#- Season over. The front page's whole job is what to do next, and there is
-    nothing to do — so it points backwards instead, at the season that just
-    finished. The next calendar arrives on its own (§6), so there is nothing to
-    ask the player to watch for. -#}
-<p class="prose">The season is over — every deadline has passed.
-  <a href="{{ url_for('meetings.weekend') }}">Look back over the weekends</a> or
-  <a href="{{ url_for('leagues.index') }}">check where you finished</a>.</p>
-{% endif %}
-
-{% else %}
-
-{#- The masthead names the weekend the lineup below belongs to, which is not
-    always the weekend you can edit. During a race weekend those are different
-    things and the screen has to be unambiguous about which one it is showing. -#}
-<header class="masthead">
-  <span class="masthead__venue">{{ shown_meeting.display_name }}</span>
-  <span class="masthead__meta status">
-    Round{{ 's' if shown_meeting.rounds | length > 1 }}
-    {{ shown_meeting.rounds | map(attribute='round_number') | join(' &amp; ') }}
-    &middot; {{ 'locked' if shown_locked else 'open' }}
-  </span>
-</header>
-
-{% if shown_drivers %}
-{{ ui.lineup(palette, shown_drivers, shown_team, state='locked') }}
-{% else %}
-<p class="prose">
-  {%- if shown_locked -%}
-  You had no lineup in for this weekend, so it scores nothing.
-  {%- else -%}
-  You have not picked yet.
-  {%- endif -%}
-</p>
-{% endif %}
-
-{#- The front page is the state of play: what locks next, what is left to
-    spend, where you stand. The weekend's detail — the breakdown per pick, the
-    classification, the bracket — is a destination rather than a section,
-    because none of it is something a player can act on. -#}
-{% if shown_locked %}
-<p class="status">
-  <a href="{{ url_for('meetings.weekend', m=shown_meeting.sequence) }}">Scores
-    and results for {{ shown_meeting.display_name }}</a>
-</p>
-{% endif %}
-
-{#- ---- The state of play ------------------------------------------------
-    Three facts, in the order they matter: when it locks, what it would cost
-    you not to act, and whether you have already done something about it.
-    There is no email in this app, so if these are not on the first screen
-    they do not exist. -#}
-
-<div class="slab">
-  <span class="label">{{ 'Next deadline' if shown_locked else 'Locks' }}</span>
-  <span class="figure figure--round num">{{ countdown }}</span>
-</div>
-<p class="status">{{ open_meeting.display_name }}{% if open_meeting.deadline_at %},
-  {{ open_meeting.deadline_at | local }}{% endif %}</p>
-
-{% if state.budget.unlimited %}
-<p class="notice">Free changes until the first deadline. Transfers start
-  counting from the weekend after {{ open_meeting.display_name }}.</p>
-{% else %}
-<div class="slab">
-  <span class="label">Transfers available</span>
-  <span class="figure figure--round num">{{ state.budget.available }}</span>
-</div>
-{% endif %}
-
-{% if unchanged %}
-{#- The one nudge the app has. Stated as a fact rather than a warning: an
-    unchanged lineup is a legitimate choice, and a player who forgets a month
-    still scores. It only needs to be visible, not alarming. -#}
-<p class="notice">Your lineup is unchanged since
-  {{ carried_from.display_name }}.</p>
-{% endif %}
-
-<div class="actions">
-  <span></span>
-  <a class="actions__commit" href="{{ url_for('lineups.edit') }}">
-    {%- if not state.starting_draft %}Pick your lineup
-    {%- elif shown_locked %}Set up {{ open_meeting.display_name }}
-    {%- else %}Change your lineup{% endif -%}
-  </a>
-</div>
-
-{#- ---- Where you stand --------------------------------------------------
-    Below the deadline and the transfer count, deliberately. Those are the two
-    things a player can still act on; this is the reason they came back. It
-    only appears once a weekend has been scored, because "P1 of 1, 0 points"
-    before the season starts is worse than nothing. -#}
-{% if standings %}
-<details class="disclosure" open>
-  <summary>
-    <span class="disclosure__title">Standing</span>
-    <span class="disclosure__hint label"></span>
-  </summary>
-  <div class="disclosure__body">
-    <div class="ruled ruled--tight">
-      {% for s in standings %}
-      <a class="split" href="{{ url_for('leagues.detail', league_id=s.league.id) }}">
-        <span>
-          <span class="u-semi namelink">{{ s.league.name }}</span>
-          <br><span class="label u-mid">
-            {%- if s.is_ranked -%}
-            {{ 'Joint ' if s.tied }}P{{ s.position }} of {{ s.members }}
-            {%- else -%}
-            Hidden from this table
-            {%- endif -%}
-          </span>
-        </span>
-        <span class="num u-semi">{{ fmt(s.total) }}</span>
-      </a>
-      {% endfor %}
-    </div>
-  </div>
-</details>
-{% endif %}
-
-{% endif %}
 {% endblock %}

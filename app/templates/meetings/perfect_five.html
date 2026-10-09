@@ -48,7 +48,7 @@
     but the one-driver-per-team rule does not apply to them, so this need not be
     a lineup anybody could have picked. Without this sentence a reader tries to
     copy it into the editor and is refused with no explanation. -#}
-<p class="status">The four best-scoring drivers of the weekend and the
+<p class="note">The four best-scoring drivers of the weekend and the
   best-scoring team. Team limits do not apply here, so this is not necessarily
   a lineup you could have fielded.</p>
 
@@ -71,10 +71,10 @@
 </section>
 {% endif %}
 
-<p class="status">
-  <a href="{{ url_for('meetings.weekend', m=sequence) }}">Back to your
-    weekend</a>
-</p>
+<div class="aside">
+  <a class="aside__link" href="{{ url_for('meetings.weekend', m=sequence) }}">Back
+    to your weekend</a>
+</div>
 
 {% endif %}
 {% endblock %}

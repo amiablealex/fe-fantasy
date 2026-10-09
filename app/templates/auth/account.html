@@ -8,7 +8,7 @@
   <legend class="label panel__title">Display name</legend>
   <form method="post" action="{{ url_for('auth.change_username') }}" novalidate>
     {{ username_form.hidden_tag() }}
-    {{ field(username_form.username) }}
+    {{ field(username_form.username, quiet=true) }}
     {{ username_form.submit() }}
   </form>
 </fieldset>
@@ -17,7 +17,7 @@
   <legend class="label panel__title">Email</legend>
   <form method="post" action="{{ url_for('auth.change_email') }}" novalidate>
     {{ email_form.hidden_tag() }}
-    {{ field(email_form.email, type="email") }}
+    {{ field(email_form.email, quiet=true, type="email") }}
     {{ field(email_form.current_password, autocomplete="current-password") }}
     {{ email_form.submit() }}
   </form>

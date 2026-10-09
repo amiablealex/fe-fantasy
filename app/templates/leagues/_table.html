@@ -78,7 +78,7 @@
   </tbody>
 </table>
 
-<p class="status">
+<p class="note">
   {%- if standings.window -%}
   Last {{ standings.meetings | length }} weekend{{ '' if standings.meetings | length == 1 else 's' }},
   from {{ standings.meetings[0].display_name }}.
@@ -92,7 +92,7 @@
 </p>
 
 {% if standings.truncated %}
-<p class="status">Showing the top of a long table, plus your own row.</p>
+<p class="note">Showing the top of a long table, plus your own row.</p>
 {% endif %}
 {% endif %}
 {% endmacro %}

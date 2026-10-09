@@ -5,12 +5,12 @@ that answers a question about a meeting rather than about the player — a race
 classification, a qualifying bracket, a driver's season — and until stage 7.2
 none of it existed outside a blueprint registered only when `app.debug` is true.
 
-**Why this is not the front page.** `/` is the state of play: when the next
-weekend locks, what is left to spend, and where you stand. Every one of those is
-something a player can still act on. This page is the opposite — a finished
-weekend, in as much detail as they want. Putting both on one screen would make
-the actionable half compete with the retrospective half, and during a race
-weekend they are not even about the same meeting.
+**Where `/` lands during a race weekend.** Since the UI refresh the app has
+no front page of its own: from a weekend's deadline until a day after it is
+fully scored, opening the app comes here (`landing_url`, `live_meeting`). The
+next weekend's editor is one line further down this page rather than a
+competing headline, because during a race weekend the two are not about the
+same meeting.
 
 **A lineup appears here only once the weekend has locked.** Not a privacy rule
 about yourself — you may read your own draft freely, on `/lineup`, which is
@@ -44,17 +44,24 @@ STAGE_RACE = "race"
 STAGE_QUALIFYING = "qualifying"
 
 
-def default_sequence(refs, latest_scored, open_sequence) -> int | None:
+def default_sequence(refs, latest_scored, open_sequence, live=None) -> int | None:
     """Which weekend the page opens on when the URL does not say.
 
-    The most recently scored one, because that is the weekend a player has a
-    reason to look at: it is the one with a number against their name. Failing
-    that the open weekend, which before the season starts is the opener and is
-    the only thing there is to show. Failing both, the first in the calendar.
+    The weekend in progress, if there is one — the same answer `/` gives, so
+    tapping the tab and opening the app agree. Before its first round is
+    scored, "latest scored" would still be the weekend before it.
+
+    Otherwise the most recently scored one, because that is the weekend a
+    player has a reason to look at: it is the one with a number against their
+    name. Failing that the open weekend, which before the season starts is the
+    opener and is the only thing there is to show. Failing both, the first in
+    the calendar.
 
     Pure, and separated from the route so it can be tested without a database:
-    it is the one piece of judgement on this page and it has four cases.
+    it is the one piece of judgement on this page and it has five cases.
     """
+    if live is not None:
+        return live
     if latest_scored is not None:
         return latest_scored
     if open_sequence is not None:
@@ -196,12 +203,14 @@ def weekend():
 
     refs = queries.meeting_refs(season)
     open_meeting = service.open_meeting(season, moment)
+    live = service.live_meeting(season, moment)
     sequence = request.args.get("m", type=int)
     if sequence is None:
         sequence = default_sequence(
             refs,
             queries.latest_scored(refs),
             open_meeting.sequence if open_meeting else None,
+            live=live.sequence if live else None,
         )
 
     ctx.update(
@@ -223,6 +232,16 @@ def weekend():
         locked=locked,
         countdown=countdown(meeting.deadline_at, moment),
         editable=(open_meeting is not None and open_meeting.id == meeting.id),
+        # On the weekend in progress, the next deadline. `/` lands here during
+        # a race weekend, so this line is how a player who came for the
+        # results finds out what to do next.
+        next_open=(
+            open_meeting
+            if live is not None and live.id == meeting.id else None
+        ),
+        next_countdown=(
+            countdown(open_meeting.deadline_at, moment) if open_meeting else None
+        ),
     )
 
     # The lineup, only once the weekend has locked. Before that this page is
