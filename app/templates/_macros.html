@@ -2,10 +2,14 @@
 
    Every form in the app goes through here, so a change to how an invalid field
    reads is one edit rather than seven. Errors sit below the control rather
-   than above: the reader's eye is already at the control they just left. #}
-{% macro field(f) %}
+   than above: the reader's eye is already at the control they just left.
+
+   `quiet` hides the label from sight but not from a screen reader, for a field
+   that is the only one its panel is named after — "Display name" set directly
+   beneath a heading that says "Display name" reads as a stutter. #}
+{% macro field(f, quiet=false) %}
 <div class="field{{ ' field--invalid' if f.errors }}">
-  {{ f.label(class="label field__label") }}
+  {{ f.label(class="label field__label" ~ (" visually-hidden" if quiet else "")) }}
   {{ f(**kwargs) }}
   {% if f.errors %}
   <ul class="field__errors">

@@ -75,16 +75,16 @@
     opened the app since meeting 3 still scores, and a figure appearing against
     a weekend they never touched reads as a mistake unless the page explains
     it. -#}
-<p class="status">Carried forward — no changes were committed for this
-  weekend.</p>
+<p class="note">Carried forward. No changes were committed for this weekend,
+  so the lineup from the weekend before it scored.</p>
 {% endif %}
 
 {% if nav.current and nav.current.provisional %}
 {#- §3: a partial score is a monotonically increasing partial sum, so it never
     revises downward and is honest to show. It still has to say so, or a
     half-scored weekend is read as a finished one. -#}
-<p class="status">Scoring so far. Not every session of this weekend is in
-  yet.</p>
+<p class="note">Scoring so far. Not every session of this weekend is in
+  yet, so these figures will still rise.</p>
 {% endif %}
 
 {% set best_url = url_for('meetings.perfect_five', m=sequence) %}
@@ -100,17 +100,17 @@
     question a player asks after they have read their own score; putting it in
     the headline answers it before they asked, and on a bad weekend that reads
     as a scoreboard rubbing it in. -#}
-<p class="status status--right">
-  <a href="{{ best_url }}"><span class="star">&#9733;</span>
+<div class="aside">
+  <a class="aside__link" href="{{ best_url }}"><span class="star">&#9733;</span>
     View this weekend&#8217;s {{ bridge.DREAM_TEAM_NAME }}</a>
-</p>
+</div>
 
 {% elif locked_drivers %}
 {#- A lineup was in, and the weekend has not been scored. The picks still
     belong on screen: that is what the reader locked in, and a page that shows
     nothing cannot tell "you had no lineup" apart from "no results yet". -#}
 {{ ui.lineup(palette, locked_drivers, locked_team, state='locked') }}
-<p class="status">Locked. No results have been scored for this weekend yet.</p>
+<p class="note">Locked. No results have been scored for this weekend yet.</p>
 
 {% else %}
 <p class="prose">You had no lineup in for this weekend, so it scores nothing.

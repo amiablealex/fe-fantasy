@@ -12,16 +12,27 @@
     scored, and the member count before that. The count does not disappear —
     it moves under the name, where "of 50" still answers whether there is room
     for another friend. -#}
-<ul class="ruled">
+{#- Since the UI refresh this page also answers "where do I stand", which the
+    front page used to: `/` now lands on a weekend or the editor, never on a
+    summary of its own. So the position is a figure rather than a semibold
+    13px word — it is the reason most visits to this page happen. -#}
+{% if season_state == 'none' %}
+<p class="note">No season has been synced yet. Picks open as soon as the
+  calendar lands; the app checks once a day and will pick it up on its own.
+  Setting up a league now means it is ready before the opener.</p>
+{% elif season_state == 'over' %}
+<p class="note">The season is over. Every deadline has passed, and these are
+  where you finished.</p>
+{% endif %}
+
+<ul class="ruled ruled--entries">
   {% for row in rows %}
   <li>
     <a class="split" href="{{ url_for('leagues.detail', league_id=row.league.id) }}">
       <span>
-        <span class="u-semi namelink">{{ row.league.name }}</span>
-        {% if row.membership.is_admin %}
-        <span class="label u-mid">Admin</span>
-        {% endif %}
-        <br><span class="label u-mid">
+        <span class="rowname namelink">{{ row.league.name }}</span>
+        <span class="label u-mid rowmeta">
+          {%- if row.membership.is_admin %}Admin &middot; {% endif -%}
           {{ row.members }} member{{ '' if row.members == 1 else 's' }}
           {%- if not row.league.is_global %} of {{ cap }}{% endif -%}
         </span>
@@ -32,7 +43,7 @@
           the season starts is worse than saying nothing. -#}
       <span class="u-nowrap">
         {%- if row.standing and row.standing.is_ranked -%}
-        <span class="num u-semi">{{ 'P' ~ row.standing.position }}</span>
+        <span class="figure num">{{ ('=' if row.standing.tied else 'P') ~ row.standing.position }}</span>
         {%- elif row.standing -%}
         <span class="label u-low">Hidden</span>
         {%- endif -%}
@@ -43,8 +54,8 @@
 </ul>
 
 {% if rows | length == 1 %}
-<p class="aftermatter">Everyone plays in {{ rows[0].league.name }}. A private
-  league is for a table with only the people you want in it.</p>
+<p class="note">Everyone plays in {{ rows[0].league.name }}. A private league
+  is for a table with only the people you want in it.</p>
 {% endif %}
 
 <div class="actions">

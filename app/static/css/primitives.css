@@ -1037,8 +1037,10 @@
   a.split:focus-visible .namelink { border-block-end-color: var(--text); }
 
   /* ---- Status ------------------------------------------------------------
-     DNF and similar. Condensed, tracked, low ink — present but never
-     competing with a position. */
+     DNF, a member count, a joined date: metadata. Condensed, tracked, low ink
+     — present but never competing with a position. A sentence the reader has
+     to read is a `.note`, and an onward link is an `.aside`; both were
+     `.status` until the UI refresh, and `.status--right` went with them. */
   .status {
     font-size: var(--step-2);
     font-stretch: var(--width-narrow);
@@ -1046,11 +1048,6 @@
     text-transform: uppercase;
     color: var(--text-low);
   }
-
-  /* The Perfect Five link and its like: an onward move rather than a caption
-     on the thing above it, which is the same reason `.actions__commit` sits
-     right. */
-  .status--right { text-align: right; }
 }
 
 

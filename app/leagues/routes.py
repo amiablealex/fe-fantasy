@@ -41,7 +41,7 @@ from app.meetings import display as bridge
 from app.meetings import queries as meeting_queries
 from app.meetings.routes import results_context
 from app.leagues.standings import standings, standings_for_user
-from app.lineups.service import current_season
+from app.lineups.service import current_season, open_meeting
 from app import palette
 from app.models.league import League
 from app.models.user import User
@@ -154,10 +154,19 @@ def index():
                 "standing": placings.get(league.id),
             }
         )
+    # `/` lands here when there is no weekend to show — before the calendar
+    # is synced, and after the last deadline — so the page says which.
+    season_state = None
+    if season is None:
+        season_state = "none"
+    elif open_meeting(season, now()) is None:
+        season_state = "over"
+
     return render_template(
         "leagues/index.html",
         rows=rows,
         cap=service.cap(),
+        season_state=season_state,
         title="Leagues",
     )
 

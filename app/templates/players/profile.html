@@ -77,11 +77,11 @@
 
 {#- Above the disclosure, not below it: it belongs to the lineup, and a reader
     who opens Results should not have it move down the page under a table. -#}
-<p class="status status--right">
-  <a href="{{ url_for('meetings.perfect_five', m=detail.meeting.sequence) }}">
+<div class="aside">
+  <a class="aside__link" href="{{ url_for('meetings.perfect_five', m=detail.meeting.sequence) }}">
     <span class="star">&#9733;</span>
     View this weekend&#8217;s {{ bridge.DREAM_TEAM_NAME }}</a>
-</p>
+</div>
 
 {#- Their picks marked in the classification, under their lineup — the same
     shape a reader learns on their own weekend page. The mark always belongs to
