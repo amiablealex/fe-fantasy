@@ -2,7 +2,7 @@
 
 **Status:** Phases 0–8 complete, plus the UI refresh. Season 12 backfilled and scored locally; the worker runs in production as a five-minute cron job, and the Season 13 calendar has synced — its deadlines wait on the provider publishing session times.
 **Last updated:** 9 October 2026
-**Target:** Live before the Season 13 opener — Jeddah, 18–19 December 2026
+**Target:** Live before the Season 13 opener — Mexico City, 16 January 2027 (Jeddah, the original opener, was postponed to April)
 **Domain:** `fe.kitsniff.com`
 
 > **Revision note 1 (18 Aug 2026).** Implementation-planning session. Places gained/lost ships in v1 (§3); forced team relocation costs two transfers, spent atomically (§2); Season 13 sporting format changes recorded (§3, §6, Appendix A); `Round.format` added (§5); design ground fixed as light with open-licence typography (§1); config split and CSS-native design tokens (§7); auth-lift divergences recorded (§7); repo structure added (§12); Phase 0 broken down with checkpoints (§8).
@@ -78,6 +78,14 @@
 > **Team stripes became a spine** on the leading edge of every results and picker row, CSS only (§1).
 >
 > Five standing divergences from earlier drafts are recorded where they now live; none needed a migration, and the only Python is `live_meeting`, `landing_url`, and two context fields.
+
+> **Revision note 14 (7 December 2026).** Jeddah was postponed to April on 12 November and Mexico City now opens the season on 16 January. Two defects surfaced, both invisible against a Season 12 that was backfilled after its finale.
+>
+> **The sync protected rounds nobody had raced.** Round numbers were immutable and a meeting could not lose a round, so the reshuffle was refused meeting by meeting and production sat on the December calendar for three weeks with seven open conflicts. Protection now applies only to a *settled* round — results in, deadline passed, or grouping locked — and everything else follows the provider: renumbered, regrouped, or deleted when its event leaves the calendar. Immutability was also wrong on its own terms, because `participationRounds` counts by calendar position and a frozen number points it at the wrong weekend (§5, §6).
+>
+> **The roster for an unraced round was empty.** It was read from `participationRounds` alone, which lists only rounds already raced — so the picker was empty before the season and would have been empty on every open weekend of it. A round beyond the last one raced now places each driver in their latest seat (§2).
+>
+> **The provider's own calendar is wrong as of this note.** It moved the dates up a slot and left the venues on the old events: Jeddah on 16 January and 6 February, Mexico City on 20 February. The sync mirrors it faithfully and will follow the correction. It also has no Season 13 grid and no session times yet, so there is nothing to pick and no deadline anywhere. No migration.
 
 ---
 
@@ -281,6 +289,8 @@ Computed from the earliest `startTime` across the sessions of `type: "qualifying
 
 **The deadline is monotonic once published: a resync may move it later, never earlier.** Without this rule a schedule shift retroactively locks players out of a meeting they were still editing, with no way to explain what happened. An earlier session time found at resync is a sync conflict (§6): the meeting is left untouched and flagged.
 
+**Monotonic for the same weekend.** A meeting whose events or venue changed in the sync that computes the deadline is a different weekend from the one the stored deadline belonged to, and takes its new deadline whichever way it moved. Only an unsettled meeting can be regrouped (§6), so nobody has locked against the old one.
+
 **Rendered in the installation's display timezone, never bare UTC.** See §7.
 
 ### Season-start grace
@@ -300,6 +310,8 @@ If a driver leaves the grid mid-season (injury, contract change), the player mus
 **Mitigation against misinforming users:** the driver picker shows rounds-participated alongside each driver, taken directly from `driver.teams[].participationRounds` (§6). A reserve who has appeared once is then self-evidently a one-off without the app claiming anything. From Phase 7 the picker also carries an info mark opening the driver's full profile and season history, which is the pre-season's only evidence about anybody.
 
 **Pickable drivers come from seat entries, not results.** A driver appearing only in a rookie practice session has no seat entry and is therefore not pickable, which is the correct outcome — see the note on ingested stages in §6.
+
+**A round nobody has raced yet places each driver in their latest seat.** `participationRounds` lists only raced rounds, so it cannot say who drives for whom at the weekend being picked for. Beyond the last raced round, each driver sits in the seat holding their most recent round, or the newest seat row if they have not raced. Raced rounds are read from the arrays alone. A driver who has left the grid stays pickable until the next round shows otherwise, which is the same trade the reserve rule above makes.
 
 ### Leagues
 
@@ -712,7 +724,9 @@ Derived automatically at season sync with admin confirm/override (`Meeting.group
 
 **Not in the payload.** Round numbers are inferred from position within `season_detail.schedule`, which is also what the provider's `participationRounds` arrays refer to — so calendar order is used as given rather than re-sorted by date, since re-sorting would desynchronise the two.
 
-Once assigned, a round number is immutable: a resync that would renumber an existing round raises a sync conflict rather than updating.
+**A settled round's number is immutable; an unsettled one follows the provider.** Settled means results are in, the meeting's deadline has passed, or its grouping is locked. Renumbering a settled round raises a sync conflict. An unsettled round takes whatever position the calendar now gives it, because `participationRounds` counts by that position and a frozen number would point it at the wrong weekend. Season 13's opener moving a month out is what established this (§6).
+
+A calendar entry missing from `/events` keeps its position, without sessions, rather than being dropped, so it cannot shift every round after it.
 
 ### Round format — new for Season 13
 
@@ -922,9 +936,13 @@ It remains a live counter that grows during a season, so **it is not roster trut
 
 A resync must be trustworthy enough to run unattended twice a day, and must never half-apply. Changes are classified, and **each meeting syncs in its own transaction**.
 
-**Applied silently:** a new event appearing, a meeting gaining a round, a session time moving later, a name or status change, a result arriving.
+**Only a settled round is protected.** A round is settled once it has results, its meeting's deadline has passed, or its meeting has `grouping_locked`. Before that, nobody has played it and nothing has scored it, so there is nothing to protect — and refusing the provider's changes left Season 13 stuck on a calendar that no longer existed.
 
-**Skipped and flagged:** a deadline that would move earlier (the monotonic rule in §2), a meeting losing a round, a round moving between meetings, a round being renumbered, a session count that does not match the expected bracket shape on a *completed* round, an unrecognised qualifying session name.
+**Applied silently:** a new event appearing, a meeting gaining a round, a session time moving later, a name or status change, a result arriving — and, for unsettled rounds, being renumbered, moving between meetings, or being deleted when their event leaves the calendar. A meeting left with no rounds is deleted. Lineups saved on an unlocked meeting move to whichever meeting is now the earliest unlocked one, because only that one is editable (§2), so a lineup there always meant "the next weekend".
+
+**Skipped and flagged:** a deadline that would move earlier for the same weekend (the monotonic rule in §2), a settled round leaving its meeting, settled rounds split across meetings, a settled round being renumbered, a round number held by a settled round, a session count that does not match the expected bracket shape on a *completed* round, an unrecognised qualifying session name.
+
+**The order is fixed.** Unsettled rounds are deleted and renumbered in one transaction *before* the per-meeting pass, so a meeting rolled back for an unrelated reason cannot leave a round half-renumbered. Then each meeting, then lineups and empty meetings, then sequences.
 
 An unsafe change rolls back that meeting untouched and records a `SyncConflict` row; the remaining meetings apply normally. Conflicts deduplicate on a fingerprint. The admin page lists outstanding conflicts; a clean run shows nothing.
 
@@ -950,7 +968,7 @@ Season 12 as ingested: 11 meetings, 17 rounds, 187 sessions, 880 result rows, 20
 2. **Double-headers run two different race formats.** Race 1 is `E-Prix Unleashed` (30 minutes, high downforce, no Pit Boost, six-minute attack mode); race 2 is a standard `E-Prix`. See `Round.format` in §5.
 3. **A shakedown day precedes each weekend.** Expect unfamiliar entries in `schedule[]`, most likely with `type: "other"`.
 
-Calendar facts for S13: 21 races across 13 locations, eight double-headers (Jeddah, Monaco, Berlin, Zandvoort, Brands Hatch, Jarama, Shanghai, Tokyo), new venues at COTA, Zandvoort and Brands Hatch, Miami returning. **The calendar is not frozen** — Mexico City is the stated fallback opener if Jeddah is judged unsafe.
+Calendar facts for S13: 21 races across 13 locations, eight double-headers (Jeddah, Monaco, Berlin, Zandvoort, Brands Hatch, Jarama, Shanghai, Tokyo), new venues at COTA, Zandvoort and Brands Hatch, Miami returning. **The calendar is not frozen** — and it did not hold: on 12 November Jeddah was postponed to 16–17 April and Mexico City became the opener on 16 January 2027.
 
 ---
 
@@ -1223,7 +1241,7 @@ Run against Season 12 in Phase 2b. **No point values changed; ruleset promoted t
 | Deadline | Stored on Meeting with session provenance, monotonic once published |
 | Sync conflicts | Safe changes apply silently; unsafe ones skip that meeting atomically and raise a flag |
 | Ingested stages | Qualifying and race only |
-| Round numbering | Position in the season calendar; immutable once assigned |
+| Round numbering | Position in the season calendar; immutable once the round is settled, following the provider before that |
 | Round format gating | Unleashed rule applies from S13 only |
 | Snapshot storage | Sparse — a row only where a player committed |
 | Editable weekend | Only the earliest unlocked one |
@@ -1264,6 +1282,10 @@ Run against Season 12 in Phase 2b. **No point values changed; ruleset promoted t
 - **Integer inputs:** `type="text"` with `inputmode="numeric"` rather than `type="number"` with `step="1"` — better mobile behaviour.
 
 ### Defects worth not repeating
+
+**A fixture that is too complete hides the empty state.** The test grid seated every driver for rounds 1–21, and Season 12 was backfilled after its finale, so `participationRounds` was always full. In production it is empty before the season and never contains the round being picked for, and the roster read from it alone was empty on every open weekend. Build at least one fixture in the state production will actually be in on the day.
+
+**Protection is for what someone depends on.** Immutable round numbers were written to keep a resync from rewriting history, and applied to every round, so the first real reshuffle — before anyone had raced or picked — was refused for three weeks. A rule that protects data should say whose data it is protecting.
 
 **Two similar questions are not one question — found four times.** The lineup editor measures a draft against two different baselines, and four separate controls read the wrong one:
 

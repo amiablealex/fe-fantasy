@@ -47,6 +47,7 @@ from app.models.calendar import (
     Session,
 )
 from app.models.grid import Driver, SeatEntry, Team
+from app.models.lineup import LineupSnapshot
 from app.models.result import (
     CONFLICT_DEADLINE_WOULD_MOVE_EARLIER,
     CONFLICT_ROUND_DISAPPEARED,
@@ -562,3 +563,243 @@ def test_season_display_name_is_derived(db, calendar):
     assert season.display_name == "Season 12"
     assert season.year == 2026
     assert season.last_synced_at is not None
+
+
+# -----------------------------------------------------------------------------
+# Reshuffles: unsettled rounds follow the provider
+# -----------------------------------------------------------------------------
+#
+# Season 13's opener moved a month before it was due. These start from the
+# calendar as first published and apply what the provider did next. "Now" is
+# early December 2026, so nothing has a result and no deadline has passed.
+
+DEC_7 = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+JEDDAH = make_location("loc-jeddah", "Jeddah")
+MEXICO = make_location("loc-mexico", "Mexico City")
+AUSTIN = make_location("loc-austin", "Austin")
+
+
+def s13(event_id, day, location):
+    return make_event(event_id, day, location, status="scheduled")
+
+
+@pytest.fixture()
+def first_published(db):
+    events = [
+        s13("e1", date(2026, 12, 18), JEDDAH),
+        s13("e2", date(2026, 12, 19), JEDDAH),
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+    ]
+    sync_season(FakeProvider(events, year=2027), 2027, now=DEC_7)
+    return events
+
+
+def _calendar(db):
+    db.session.expire_all()
+    return [
+        (m.display_name, [(r.round_number, r.provider_event_id) for r in m.rounds])
+        for m in db.session.scalars(select(Meeting).order_by(Meeting.sequence))
+    ]
+
+
+def test_the_production_reshuffle_applies_without_conflicts(db, first_published):
+    """What the provider actually served on 7 December 2026: the dates moved
+    up a slot but the venues stayed with the old events, so the two Jeddah
+    events are now three weeks apart and no longer one weekend."""
+    served = [
+        s13("e1", date(2027, 1, 16), JEDDAH),
+        s13("e2", date(2027, 2, 6), JEDDAH),
+        s13("e3", date(2027, 2, 20), MEXICO),
+        s13("e4", date(2027, 3, 13), AUSTIN),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    assert _calendar(db) == [
+        ("Jeddah", [(1, "e1")]),
+        ("Jeddah", [(2, "e2")]),
+        ("Mexico City", [(3, "e3")]),
+        ("Austin", [(4, "e4")]),
+    ]
+    assert db.session.scalar(select(SyncConflict)) is None
+
+
+def test_a_reordered_calendar_renumbers_and_regroups(db, first_published):
+    """Jeddah moved to April with its event ids intact."""
+    served = [
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+        s13("e1", date(2027, 4, 16), JEDDAH),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    assert report.rounds_renumbered == 4
+    assert _calendar(db) == [
+        ("Mexico City", [(1, "e3")]),
+        ("Austin", [(2, "e4")]),
+        ("Jeddah", [(3, "e1"), (4, "e2")]),
+    ]
+
+
+def test_venues_reassigned_to_existing_events_regroup(db, first_published):
+    """The other way a vendor can correct it: keep the event ids as slots and
+    change the venue on each."""
+    served = [
+        s13("e1", date(2027, 1, 16), MEXICO),
+        s13("e2", date(2027, 2, 6), AUSTIN),
+        s13("e3", date(2027, 4, 16), JEDDAH),
+        s13("e4", date(2027, 4, 17), JEDDAH),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    assert _calendar(db) == [
+        ("Mexico City", [(1, "e1")]),
+        ("Austin", [(2, "e2")]),
+        ("Jeddah", [(3, "e3"), (4, "e4")]),
+    ]
+
+
+def test_an_unsettled_round_leaving_the_calendar_is_deleted(db, first_published):
+    served = [
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    assert report.rounds_deleted == 2
+    assert report.meetings_deleted == 1
+    assert _calendar(db) == [
+        ("Mexico City", [(1, "e3")]),
+        ("Austin", [(2, "e4")]),
+    ]
+
+
+def test_a_lineup_follows_the_open_weekend(db, first_published, make_user):
+    """Saved for Jeddah while Jeddah was first. After the reshuffle Mexico is
+    first, and the lineup has to be there, not waiting for April."""
+    user = make_user()
+    jeddah = db.session.scalar(select(Meeting).order_by(Meeting.sequence))
+    db.session.add(LineupSnapshot(
+        user_id=user.id, season_id=jeddah.season_id, meeting_id=jeddah.id,
+    ))
+    db.session.commit()
+
+    served = [
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+        s13("e1", date(2027, 4, 16), JEDDAH),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.lineups_rehomed == 1
+    snapshot = db.session.scalar(select(LineupSnapshot))
+    assert snapshot.meeting.display_name == "Mexico City"
+
+
+def test_a_lineup_survives_its_meeting_being_emptied(db, first_published, make_user):
+    user = make_user()
+    jeddah = db.session.scalar(select(Meeting).order_by(Meeting.sequence))
+    db.session.add(LineupSnapshot(
+        user_id=user.id, season_id=jeddah.season_id, meeting_id=jeddah.id,
+    ))
+    db.session.commit()
+
+    served = [
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+    ]
+    sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    snapshot = db.session.scalar(select(LineupSnapshot))
+    assert snapshot is not None
+    assert snapshot.meeting.display_name == "Mexico City"
+
+
+def test_a_locked_weekend_is_still_protected(db, first_published):
+    """Once Jeddah's deadline has passed, moving it is a conflict as before."""
+    jeddah = db.session.scalar(select(Meeting).order_by(Meeting.sequence))
+    jeddah.deadline_at = datetime(2026, 12, 18, 9, tzinfo=timezone.utc)
+    db.session.commit()
+
+    served = [
+        s13("e3", date(2027, 1, 16), MEXICO),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+        s13("e1", date(2027, 4, 16), JEDDAH),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    after_lock = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=after_lock)
+
+    assert not report.ok
+    db.session.expire_all()
+    numbers = {
+        r.provider_event_id: r.round_number for r in db.session.scalars(select(Round))
+    }
+    assert numbers["e1"] == 1 and numbers["e2"] == 2
+    kinds = {c.kind for c in db.session.scalars(select(SyncConflict))}
+    assert "round_renumbered" in kinds
+
+
+def test_a_round_with_results_is_still_protected(db, first_published):
+    session = db.session.scalar(
+        select(Session).join(Round).where(Round.provider_event_id == "e3")
+    )
+    session.results_ingested_at = DEC_7
+    db.session.commit()
+
+    served = [
+        s13("e1", date(2026, 12, 18), JEDDAH),
+        s13("e2", date(2026, 12, 19), JEDDAH),
+        s13("e4", date(2027, 2, 6), AUSTIN),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert not report.ok
+    db.session.expire_all()
+    mexico = db.session.scalar(select(Round).where(Round.provider_event_id == "e3"))
+    assert mexico is not None and mexico.round_number == 3
+
+
+def test_a_regrouped_weekend_takes_its_new_deadline(db):
+    """The monotonic rule is about one weekend's sessions moving. A meeting
+    that now holds different events is a different weekend."""
+    first = [
+        s13("e1", date(2027, 4, 16), JEDDAH),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    sync_season(FakeProvider(first, year=2027), 2027, now=DEC_7)
+
+    served = [
+        s13("e1", date(2027, 1, 16), MEXICO),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    mexico = db.session.scalar(
+        select(Meeting).where(Meeting.display_name == "Mexico City")
+    )
+    assert mexico.deadline_at == datetime(2027, 1, 16, 9, tzinfo=timezone.utc)
+
+
+def test_a_regrouped_weekend_without_session_times_drops_the_old_deadline(db):
+    first = [s13("e1", date(2027, 4, 16), JEDDAH), s13("e2", date(2027, 4, 17), JEDDAH)]
+    sync_season(FakeProvider(first, year=2027), 2027, now=DEC_7)
+
+    served = [
+        make_event("e1", date(2027, 1, 16), MEXICO, status="scheduled", include_quali=False),
+        s13("e2", date(2027, 4, 17), JEDDAH),
+    ]
+    report = sync_season(FakeProvider(served, year=2027), 2027, now=DEC_7)
+
+    assert report.ok, report.conflicts
+    mexico = db.session.scalar(
+        select(Meeting).where(Meeting.display_name == "Mexico City")
+    )
+    assert mexico.deadline_at is None, "April's deadline must not lock January"

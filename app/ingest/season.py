@@ -14,6 +14,15 @@ Two structural commitments, both from SPEC.md §6:
      is that this can run unattended twice a day and only ask for attention when
      something genuinely needs a human.
 
+  3. **Only a settled round is protected.** A round is settled once it has
+     results, its weekend's deadline has passed, or its weekend's grouping is
+     locked. Everything else follows the provider: renumbered, regrouped, or
+     deleted when its event leaves the calendar. Season 13's calendar was
+     reshuffled a month before the opener, and protecting rounds nobody had
+     raced or picked for left the whole season stuck on a calendar that no
+     longer existed — and left `participationRounds`, which counts by
+     calendar position, pointing at the wrong weekends.
+
 Idempotent throughout: running it twice produces the same database as once.
 """
 from __future__ import annotations
@@ -48,6 +57,7 @@ from app.models.calendar import (
     default_season_display_name,
 )
 from app.models.grid import Driver, SeatEntry, Team
+from app.lineups.service import rehome_unlocked_snapshots
 from app.models.result import (
     CONFLICT_DEADLINE_WOULD_MOVE_EARLIER,
     CONFLICT_MEETING_REGROUPED,
@@ -64,6 +74,8 @@ log = logging.getLogger(__name__)
 # Sequences are renumbered via a temporary offset so a shifted calendar cannot
 # collide with the (season_id, sequence) unique constraint mid-update.
 _SEQUENCE_OFFSET = 10_000
+# The same trick for round numbers, which are unique per season.
+_ROUND_OFFSET = 10_000
 
 
 class SeasonNotPublished(RuntimeError):
@@ -87,6 +99,10 @@ class SyncReport:
     drivers_seen: int = 0
     teams_seen: int = 0
     seat_entries_written: int = 0
+    rounds_renumbered: int = 0
+    rounds_deleted: int = 0
+    meetings_deleted: int = 0
+    lineups_rehomed: int = 0
     conflicts: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -95,7 +111,7 @@ class SyncReport:
         return not self.conflicts
 
     def summary(self) -> str:
-        return (
+        text = (
             f"season {self.season_year}: "
             f"{self.meetings_created} meetings created, "
             f"{self.meetings_updated} updated, "
@@ -104,6 +120,15 @@ class SyncReport:
             f"{self.sessions_created} sessions, "
             f"{len(self.conflicts)} conflicts"
         )
+        # Only when a reshuffle happened, so a quiet day reads as before.
+        reshaped = [
+            (self.rounds_renumbered, "rounds renumbered"),
+            (self.rounds_deleted, "rounds deleted"),
+            (self.meetings_deleted, "meetings deleted"),
+            (self.lineups_rehomed, "lineups moved"),
+        ]
+        extra = ", ".join(f"{n} {label}" for n, label in reshaped if n)
+        return f"{text}; {extra}" if extra else text
 
 
 # -----------------------------------------------------------------------------
@@ -277,6 +302,112 @@ def _check_bracket_shape(event: EventSummary) -> int | None:
 
 
 # -----------------------------------------------------------------------------
+# Settled rounds, and following the provider for the rest
+# -----------------------------------------------------------------------------
+
+
+def settled_round_ids(season: Season, now: datetime) -> set[int]:
+    """Rounds the sync must not reshape.
+
+    Settled means a player or a score already depends on it: results are in,
+    the weekend has locked, or an admin has locked the weekend's grouping. The
+    last two are meeting-level, so a weekend is settled or not as a whole.
+    """
+    with_results = set(db.session.scalars(
+        select(Session.round_id)
+        .join(Round, Session.round_id == Round.id)
+        .where(Round.season_id == season.id, Session.results_ingested_at.is_not(None))
+    ))
+    rows = db.session.execute(
+        select(Round.id, Meeting.deadline_at, Meeting.grouping_locked)
+        .join(Meeting, Round.meeting_id == Meeting.id)
+        .where(Round.season_id == season.id)
+    )
+    return {
+        round_id
+        for round_id, deadline, grouping_locked in rows
+        if round_id in with_results
+        or grouping_locked
+        or (deadline is not None and deadline <= now)
+    }
+
+
+def _follow_provider(
+    season: Season,
+    derived_meetings: list[DerivedMeeting],
+    settled: set[int],
+    report: SyncReport,
+) -> None:
+    """Delete and renumber unsettled rounds to match the provider. One commit.
+
+    Done before the per-meeting pass and apart from it, so that a meeting
+    rolled back for an unrelated reason cannot leave a round half-renumbered.
+    A settled round is never touched here; if the provider moves one, the
+    meeting pass flags it exactly as before.
+    """
+    proposed = {r.event_id: r.round_number for m in derived_meetings for r in m.rounds}
+    stored = list(db.session.scalars(select(Round).where(Round.season_id == season.id)))
+    loose = [r for r in stored if r.id not in settled]
+
+    for row in loose:
+        if row.provider_event_id not in proposed:
+            log.info("Round %s left the calendar; deleting", row.round_number)
+            db.session.delete(row)
+            report.rounds_deleted += 1
+    db.session.flush()
+
+    remaining = [r for r in loose if r.provider_event_id in proposed]
+    fixed = {r.round_number for r in stored if r.id in settled}
+    moving = [r for r in remaining if r.round_number != proposed[r.provider_event_id]]
+
+    # A target already held by a round that is staying put — a settled one,
+    # or one dropped from `moving` below — cannot be taken. Those rounds keep
+    # their number and the meeting pass reports the collision.
+    while True:
+        staying = fixed | {r.round_number for r in remaining if r not in moving}
+        blocked = [r for r in moving if proposed[r.provider_event_id] in staying]
+        if not blocked:
+            break
+        moving = [r for r in moving if r not in blocked]
+
+    for row in moving:
+        row.round_number += _ROUND_OFFSET
+    db.session.flush()
+    for row in moving:
+        row.round_number = proposed[row.provider_event_id]
+    report.rounds_renumbered += len(moving)
+    db.session.commit()
+
+
+def _tidy_meetings(season: Season, now: datetime, report: SyncReport) -> None:
+    """After a reshuffle: lineups to the open weekend, empty weekends deleted.
+
+    A meeting can only be emptied by its rounds moving or leaving, and only
+    unsettled rounds do either, so an empty meeting is never one anybody has
+    played. Its lineups move first, because deleting a meeting deletes them.
+    """
+    db.session.expire_all()
+    meetings = list(db.session.scalars(
+        select(Meeting).where(Meeting.season_id == season.id)
+    ))
+    populated = sorted(
+        (m for m in meetings if m.rounds),
+        key=lambda m: min(r.round_number for r in m.rounds),
+    )
+    emptied = [m for m in meetings if not m.rounds]
+    report.lineups_rehomed += rehome_unlocked_snapshots(populated, now, emptied)
+
+    # Expired so a collection loaded before the move cannot cascade-delete a
+    # lineup that has just left the meeting.
+    db.session.expire_all()
+    for meeting in emptied:
+        log.info("Meeting %s has no rounds left; deleting", meeting.display_name)
+        db.session.delete(meeting)
+        report.meetings_deleted += 1
+    db.session.commit()
+
+
+# -----------------------------------------------------------------------------
 # One meeting
 # -----------------------------------------------------------------------------
 
@@ -286,41 +417,71 @@ def _sync_meeting(
     derived: DerivedMeeting,
     events_by_id: dict[str, EventSummary],
     report: SyncReport,
+    settled: set[int] = frozenset(),
+    claimed: set[int] | None = None,
 ) -> None:
     """Sync one meeting inside its own transaction.
 
     Commits on success; rolls back and records a conflict on anything unsafe.
+
+    `settled` is the set of round ids the guards protect (see
+    `settled_round_ids`); an unsettled round may move into this meeting from
+    another. `claimed` collects the meetings already used in this sync, so two
+    weekends split out of one stored meeting do not both land in it.
     """
+    claimed = set() if claimed is None else claimed
     event_ids = [r.event_id for r in derived.rounds]
-    existing_rounds = list(
+    order = {event_id: index for index, event_id in enumerate(event_ids)}
+    existing_rounds = sorted(
         db.session.scalars(
             select(Round).where(Round.provider_event_id.in_(event_ids))
-        )
+        ),
+        key=lambda r: order[r.provider_event_id],
     )
-    meeting_ids = {r.meeting_id for r in existing_rounds}
+    settled_here = [r for r in existing_rounds if r.id in settled]
+    settled_meeting_ids = {r.meeting_id for r in settled_here}
+    is_settled = bool(settled_here)
 
     try:
-        # --- guard: the rounds must not already be split across meetings -----
-        if len(meeting_ids) > 1:
+        # --- guard: settled rounds must not be split across meetings --------
+        if len(settled_meeting_ids) > 1:
             raise _Unsafe(
                 CONFLICT_MEETING_REGROUPED,
                 {
                     "reason": "rounds of this weekend currently belong to different meetings",
                     "display_name": derived.display_name,
                     "event_ids": event_ids,
-                    "meeting_ids": sorted(m for m in meeting_ids if m is not None),
+                    "meeting_ids": sorted(settled_meeting_ids),
                 },
                 identity=(derived.location_provider_id, tuple(sorted(event_ids))),
             )
 
+        # --- which stored meeting this weekend is ---------------------------
+        # A settled meeting is fixed. Otherwise the first meeting already
+        # holding one of these rounds is reused, unless an earlier weekend in
+        # this sync took it, in which case this weekend is a new meeting.
         meeting = None
-        if meeting_ids:
-            meeting = db.session.get(Meeting, meeting_ids.pop())
-
-        # --- guard: a stored meeting must not lose rounds --------------------
+        if settled_meeting_ids:
+            meeting = db.session.get(Meeting, settled_meeting_ids.pop())
+        else:
+            for stored in existing_rounds:
+                if stored.meeting_id not in claimed:
+                    meeting = stored.meeting
+                    break
         if meeting is not None:
-            stored_event_ids = {r.provider_event_id for r in meeting.rounds}
-            lost = stored_event_ids - set(event_ids)
+            claimed.add(meeting.id)
+
+        # What the meeting was before this sync, for the deadline rule.
+        before_events = (
+            {r.provider_event_id for r in meeting.rounds} if meeting is not None else set()
+        )
+        before_location = meeting.location_id if meeting is not None else None
+
+        # --- guard: a settled round must not leave its meeting --------------
+        if meeting is not None:
+            lost = {
+                r.provider_event_id for r in meeting.rounds if r.id in settled
+            } - set(event_ids)
             if lost:
                 raise _Unsafe(
                     CONFLICT_ROUND_DISAPPEARED,
@@ -332,12 +493,10 @@ def _sync_meeting(
                     identity=(meeting.id, tuple(sorted(lost))),
                 )
 
-        # --- guard: round numbers are immutable once assigned ---------------
-        for stored in existing_rounds:
-            proposed = next(
-                r.round_number for r in derived.rounds
-                if r.event_id == stored.provider_event_id
-            )
+        # --- guard: a settled round keeps its number ------------------------
+        proposed_numbers = {r.event_id: r.round_number for r in derived.rounds}
+        for stored in settled_here:
+            proposed = proposed_numbers[stored.provider_event_id]
             if stored.round_number != proposed:
                 raise _Unsafe(
                     CONFLICT_ROUND_RENUMBERED,
@@ -347,6 +506,28 @@ def _sync_meeting(
                         "proposed_round_number": proposed,
                     },
                     identity=(stored.provider_event_id,),
+                )
+
+        # --- guard: the number must be free ---------------------------------
+        # `_follow_provider` frees every number it can. One still held by a
+        # different event means a settled round is in the way.
+        for derived_round in derived.rounds:
+            holder = db.session.scalar(
+                select(Round).where(
+                    Round.season_id == season.id,
+                    Round.round_number == derived_round.round_number,
+                    Round.provider_event_id != derived_round.event_id,
+                )
+            )
+            if holder is not None:
+                raise _Unsafe(
+                    CONFLICT_ROUND_RENUMBERED,
+                    {
+                        "event_id": derived_round.event_id,
+                        "proposed_round_number": derived_round.round_number,
+                        "held_by_event_id": holder.provider_event_id,
+                    },
+                    identity=(derived_round.event_id, "held"),
                 )
 
         # --- guard: bracket shape on completed rounds -----------------------
@@ -403,7 +584,9 @@ def _sync_meeting(
                 db.session.add(row)
                 report.rounds_created += 1
 
-            row.meeting_id = meeting.id
+            # Through the relationship, so the round leaves its old meeting's
+            # collection too when an unsettled round is regrouped.
+            row.meeting = meeting
             row.number_in_meeting = derived_round.number_in_meeting
             if not row.format_locked:
                 row.format = derived_round.format
@@ -419,9 +602,19 @@ def _sync_meeting(
         first_event = events_by_id[first.event_id]
         proposed_deadline = earliest_qualifying_start([first_event])
 
+        # Monotonic only for the same weekend. An unsettled meeting whose
+        # rounds or venue changed in this sync is a different weekend now, and
+        # its old deadline says nothing about when the new one locks.
+        same_weekend = is_settled or (
+            before_events == set(event_ids) and before_location == meeting.location_id
+        )
+        if proposed_deadline is None and not same_weekend:
+            meeting.deadline_at = None
+            meeting.deadline_session_id = None
+
         if proposed_deadline is not None:
             stored = meeting.deadline_at
-            if stored is not None and proposed_deadline < stored:
+            if stored is not None and same_weekend and proposed_deadline < stored:
                 raise _Unsafe(
                     CONFLICT_DEADLINE_WOULD_MOVE_EARLIER,
                     {
@@ -523,8 +716,10 @@ def sync_season(
     provider,
     ending_year: int,
     adjacency_days: int = DEFAULT_ADJACENCY_DAYS,
+    now: datetime | None = None,
 ) -> SyncReport:
     """Sync one season. `ending_year` is the year the season finishes."""
+    now = now or datetime.now(timezone.utc)
     report = SyncReport(season_year=ending_year)
 
     season_ref = provider.resolve_season(ending_year)
@@ -554,13 +749,19 @@ def sync_season(
     db.session.commit()
     report.season_id = season.id
 
-    # Phase B: one transaction per meeting.
+    # Phase B: unsettled rounds follow the provider's numbering, or go.
     events_by_id = {e.id: e for e in events}
     derived_meetings = derive_meetings(events, detail.season.year, adjacency_days)
-    for derived in derived_meetings:
-        _sync_meeting(season, derived, events_by_id, report)
+    settled = settled_round_ids(season, now)
+    _follow_provider(season, derived_meetings, settled, report)
 
-    # Phase C: calendar order, atomically.
+    # Phase C: one transaction per meeting.
+    claimed: set[int] = set()
+    for derived in derived_meetings:
+        _sync_meeting(season, derived, events_by_id, report, settled, claimed)
+
+    # Phase D: lineups to the open weekend, empty weekends gone, calendar order.
+    _tidy_meetings(season, now, report)
     _renumber_sequences(season, [m.location_provider_id for m in derived_meetings])
 
     log.info("Season sync complete: %s", report.summary())

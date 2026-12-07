@@ -443,7 +443,9 @@ def test_events_missing_from_the_collection_are_reported_not_dropped(provider, c
     with caplog.at_level("WARNING"):
         events = provider.events_for_season(detail)
 
-    assert events == []
+    # Kept from the calendar, without sessions, so round numbers do not shift.
+    assert [e.id for e in events] == [e.id for e in detail.schedule]
+    assert all(not e.sessions for e in events)
     assert "absent from the events collection" in caplog.text
 
 

@@ -32,6 +32,32 @@ def seat_entries(season: Season) -> list[SeatEntry]:
     return list(db.session.scalars(stmt).unique())
 
 
+def last_raced_round(seats: list[SeatEntry]) -> int:
+    """The highest round any seat has raced, or 0 before the season starts."""
+    return max(
+        (r for seat in seats for r in (seat.participation_rounds or [])), default=0
+    )
+
+
+def latest_seats(seats: list[SeatEntry]) -> dict[Any, SeatEntry]:
+    """Each driver's most recent seat: the one holding their latest round.
+
+    A driver who has not raced yet has empty arrays everywhere; if the
+    provider lists them under more than one team, the newest row wins. That is
+    a guess, but a deterministic one, and the picker's rounds figure already
+    says how little it rests on.
+    """
+    latest: dict[Any, SeatEntry] = {}
+    for seat in seats:
+        key = (max(seat.participation_rounds or [], default=0), seat.id or 0)
+        held = latest.get(seat.driver_id)
+        if held is None or key > (
+            max(held.participation_rounds or [], default=0), held.id or 0
+        ):
+            latest[seat.driver_id] = seat
+    return latest
+
+
 @dataclass(frozen=True)
 class Roster:
     """The pickable grid for one round.
@@ -74,14 +100,31 @@ def roster_for_round(
     teams: dict[Any, Team] = {}
     rounds_participated: dict[Any, int] = {}
 
-    for seat in (seat_entries(season) if seats is None else seats):
+    seats = seat_entries(season) if seats is None else seats
+
+    def place(seat: SeatEntry) -> None:
+        team_of_driver[seat.driver_id] = seat.team_id
+        drivers_by_team.setdefault(seat.team_id, []).append(seat.driver_id)
+
+    for seat in seats:
         drivers[seat.driver_id] = seat.driver
         teams[seat.team_id] = seat.team
         rounds_participated[seat.driver_id] = seat.rounds_participated
-        if not seat.covers_round(round_number):
-            continue
-        team_of_driver[seat.driver_id] = seat.team_id
-        drivers_by_team.setdefault(seat.team_id, []).append(seat.driver_id)
+        if seat.covers_round(round_number):
+            place(seat)
+
+    # `participationRounds` only records rounds already raced, so it cannot
+    # answer for a round nobody has raced yet — which is every open weekend,
+    # and every round before the season starts. Answered from it alone, the
+    # roster for the round a lineup is being picked for was empty. Season 12
+    # never showed this because it was backfilled after the finale, with every
+    # array complete.
+    #
+    # So for a round beyond the last one raced, each driver sits in their most
+    # recent seat. Raced rounds are untouched: there the arrays are the fact.
+    if round_number > last_raced_round(seats):
+        for seat in latest_seats(seats).values():
+            place(seat)
 
     return Roster(
         team_of_driver=team_of_driver,

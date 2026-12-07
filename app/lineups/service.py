@@ -218,6 +218,58 @@ def snapshot_for(user: User, meeting: Meeting) -> LineupSnapshot | None:
     return db.session.scalars(stmt).one_or_none()
 
 
+def rehome_unlocked_snapshots(
+    meetings: list[Meeting],
+    now: datetime | None = None,
+    emptied: list[Meeting] = (),
+) -> int:
+    """Move lineups saved on an unlocked weekend onto the one now open.
+
+    Called by the season sync after a calendar reshuffle. Only the earliest
+    unlocked weekend can be edited (§2), so any snapshot on an unlocked meeting
+    was saved as "my lineup for the next weekend". If the reshuffle puts a
+    different meeting first, the snapshot has to follow it: left where it was,
+    it would be missing from the new first weekend and would then reappear,
+    stale, when its old meeting came round.
+
+    The cost baseline is unchanged by the move, because every meeting before
+    either of them is locked. `meetings` is in calendar order and must not
+    include an empty one; `emptied` are meetings about to be deleted, whose
+    lineups move too. Flushes; the caller commits.
+    """
+    now = now or _utcnow()
+    unlocked = [m for m in meetings if not m.is_locked(now)]
+    if not unlocked:
+        return 0
+    target, others = unlocked[0], unlocked[1:] + list(emptied)
+    if not others:
+        return 0
+
+    stmt = select(LineupSnapshot).where(
+        LineupSnapshot.meeting_id.in_([m.id for m in others])
+    )
+    moved = 0
+    for snapshot in db.session.scalars(stmt).all():
+        held = db.session.scalars(
+            select(LineupSnapshot).where(
+                LineupSnapshot.user_id == snapshot.user_id,
+                LineupSnapshot.meeting_id == target.id,
+            )
+        ).one_or_none()
+        if held is not None:
+            # Two lineups for the next weekend; the one saved last is the
+            # player's current intention.
+            if held.updated_at >= snapshot.updated_at:
+                db.session.delete(snapshot)
+                continue
+            db.session.delete(held)
+            db.session.flush()
+        snapshot.meeting_id = target.id
+        moved += 1
+    db.session.flush()
+    return moved
+
+
 def _snapshot_before(
     user: User, meeting: Meeting, *, inclusive: bool
 ) -> LineupSnapshot | None:

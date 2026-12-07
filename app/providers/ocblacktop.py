@@ -534,6 +534,10 @@ class OCBlacktopProvider:
         Season detail carries the calendar but no sessions; the events endpoint
         carries sessions but cannot be filtered. This is the join, and it is why
         season sync is inherently a two-step operation.
+
+        An event absent from the collection keeps its calendar entry, without
+        sessions. Dropping it would shift the position — and so the round
+        number — of every event after it.
         """
         wanted = detail.event_ids
         found = {e.id: e for e in self.iter_events(page_size=page_size) if e.id in wanted}
@@ -544,7 +548,7 @@ class OCBlacktopProvider:
                 "%s of %s season events absent from the events collection: %s",
                 len(missing), len(wanted), sorted(missing),
             )
-        return [found[e.id] for e in detail.schedule if e.id in found]
+        return [found.get(e.id, e) for e in detail.schedule]
 
     def get_results(self, event_id: str, session_id: str) -> list[ResultRow]:
         """Classification for one session.
@@ -554,4 +558,4 @@ class OCBlacktopProvider:
         """
         path = f"/events/{event_id}/sessions/{session_id}/results"
         payload = self._get(path)
-        return [parse_result_row(r) for r in self._rows(payload, path)]
+        return [parse_result_row(r) for r in self._rows(payload, path)]

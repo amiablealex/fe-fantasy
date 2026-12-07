@@ -88,3 +88,22 @@ def db_user(app, username):
     from app.models.user import User
 
     return db.session.scalar(select(User).where(User.username == username))
+
+
+def test_a_first_lineup_can_be_saved_before_anyone_has_raced(
+    app, db, client, signed_in, grid, open_weekend
+):
+    """Before the opener every `participationRounds` array is empty. The
+    roster was read from those arrays alone, so the picker listed nobody and
+    the server had no team to validate any driver against."""
+    from sqlalchemy import update
+
+    from app.models.grid import SeatEntry
+
+    db.session.execute(update(SeatEntry).values(participation_rounds=[]))
+    db.session.commit()
+
+    signed_in(email="alice@example.com", username="alice")
+    assert len(service.meeting_roster(open_weekend).team_of_driver) == 20
+    assert _commit(client, grid).status_code == 200
+    assert service.snapshot_for(db_user(app, "alice"), open_weekend) is not None
